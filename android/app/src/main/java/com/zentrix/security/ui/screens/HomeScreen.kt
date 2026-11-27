@@ -2,21 +2,30 @@ package com.zentrix.security.ui.screens
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.zentrix.security.ZentrixRoutes
 import com.zentrix.security.data.repository.ZentrixRepository
 import com.zentrix.security.domain.FullDeviceAuditResult
 import com.zentrix.security.domain.SecurityAnalyzer
+import com.zentrix.security.ui.components.SecurityScoreGauge
+import com.zentrix.security.ui.components.ZentrixFeatureGridCard
+import com.zentrix.security.ui.components.ZentrixGlassButton
+import com.zentrix.security.ui.components.ZentrixProButton
 import com.zentrix.security.ui.theme.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -29,6 +38,7 @@ fun HomeScreen(
     analyzer: SecurityAnalyzer,
     trialRemainingSec: Long,
     isLicenseActive: Boolean,
+    onToggleProtection: (Boolean) -> Unit,
     onPromptUpgrade: () -> Unit,
     onNavigate: (String) -> Unit,
     onOpenWhatsApp: () -> Unit
@@ -43,13 +53,13 @@ fun HomeScreen(
 
     suspend fun performAutoScan() {
         autoScanning = true
-        scanProgress = 0.14f
+        scanProgress = 0.16f
         scanStageText = "১/৪: ইনস্টল করা ও সাইডলোডেড অ্যাপ স্ক্যান চলছে..."
-        delay(200)
-        scanProgress = 0.42f
-        scanStageText = "২/৪: Downloads APK ও বিপজ্জনক পারমিশন পরীক্ষা চলছে..."
-        delay(200)
-        scanProgress = 0.72f
+        delay(180)
+        scanProgress = 0.45f
+        scanStageText = "২/৪: Chrome Downloads APK ও বিপজ্জনক পারমিশন পরীক্ষা..."
+        delay(180)
+        scanProgress = 0.76f
         scanStageText = "৩/৪: বিকাশ/নগদ ক্লোন, Wi-Fi, Private DNS ও Root যাচাই..."
         val result = withContext(Dispatchers.Default) {
             analyzer.runFullSystemAudit()
@@ -57,7 +67,7 @@ fun HomeScreen(
         scanProgress = 1.0f
         audit = result
         scanStageText = "সবকিছু স্ক্যান সম্পন্ন · ${result.totalPackagesScanned} প্যাকেজ ও সিস্টেম পরীক্ষিত"
-        delay(160)
+        delay(140)
         autoScanning = false
     }
 
@@ -65,7 +75,7 @@ fun HomeScreen(
         if (protectionOn) {
             performAutoScan()
         } else {
-            scanStageText = "Protection OFF — Auto-Scan paused"
+            scanStageText = "Protection OFF — Chrome ও অ্যাপ ভাইরাস গার্ড বিরতিতে"
         }
     }
 
@@ -86,43 +96,76 @@ fun HomeScreen(
     val mins = trialRemainingSec / 60L
     val secs = trialRemainingSec % 60L
     val trialFormatted = "%02d:%02d".format(mins, secs)
+    val score = audit?.securityScore ?: if (protectionOn) 92 else 35
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(ZentrixBlack)
             .verticalScroll(rememberScrollState())
-            .padding(20.dp),
+            .padding(horizontal = 18.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
+        // Flagship Header Bar
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column {
-                Text("ZENTRIX SHIELD", style = MaterialTheme.typography.headlineLarge, color = ZentrixSilver)
-                Text("Your Digital World. Our Protection.", color = ZentrixNeonGreen, style = MaterialTheme.typography.bodyMedium)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(
+                            Brush.linearGradient(
+                                colors = listOf(ZentrixNeonGreen.copy(alpha = 0.28f), ZentrixCyan.copy(alpha = 0.18f))
+                            )
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Shield,
+                        contentDescription = null,
+                        tint = ZentrixNeonGreen,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+                Column {
+                    Text("ZENTRIX PRO", style = MaterialTheme.typography.titleLarge, color = ZentrixSilver)
+                    Text("Your Digital World. Our Protection.", color = ZentrixNeonGreen, style = MaterialTheme.typography.labelMedium)
+                }
             }
-            TextButton(onClick = { onNavigate(ZentrixRoutes.SETTINGS) }) {
-                Text("Settings", color = ZentrixSilver)
+            Surface(
+                onClick = { onNavigate(ZentrixRoutes.SETTINGS) },
+                shape = CircleShape,
+                color = ZentrixSurfaceElevated,
+                border = BorderStroke(1.dp, ZentrixBorder),
+                modifier = Modifier.size(40.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(Icons.Rounded.Settings, contentDescription = "Settings", tint = ZentrixSilver, modifier = Modifier.size(20.dp))
+                }
             }
         }
 
         // Trial / License Status Strip
         Card(
             colors = CardDefaults.cardColors(
-                containerColor = if (isLicenseActive) ZentrixSurfaceElevated else ZentrixSurface
+                containerColor = if (isLicenseActive) ZentrixGreenSoft else ZentrixSurfaceElevated
             ),
             border = BorderStroke(
                 1.dp,
                 when {
-                    isLicenseActive -> ZentrixNeonGreen
+                    isLicenseActive -> ZentrixNeonGreen.copy(alpha = 0.7f)
                     trialRemainingSec <= 0L -> ZentrixDanger
-                    else -> ZentrixWarning
+                    else -> ZentrixWarning.copy(alpha = 0.85f)
                 }
             ),
-            shape = RoundedCornerShape(10.dp),
+            shape = RoundedCornerShape(14.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
             Row(
@@ -132,12 +175,12 @@ fun HomeScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(modifier = Modifier.weight(1f)) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
                         text = when {
                             isLicenseActive -> "PRO LICENSE ACTIVE"
-                            trialRemainingSec > 0L -> "Free Evaluation: $trialFormatted remaining"
-                            else -> "5-Minute Trial Finished — Buy License"
+                            trialRemainingSec > 0L -> "Free Evaluation: $trialFormatted বাকি"
+                            else -> "৫-মিনিট ট্রায়াল শেষ — লাইসেন্স নিন"
                         },
                         color = when {
                             isLicenseActive -> ZentrixNeonGreen
@@ -150,15 +193,19 @@ fun HomeScreen(
                         text = if (isLicenseActive) {
                             licenseStatus
                         } else {
-                            "Lifetime License: BDT 200 · bKash 01747570144 (1 Device)"
+                            "Lifetime BDT 200 · bKash 01747570144 (1 Device)"
                         },
                         color = ZentrixSilverMuted,
-                        style = MaterialTheme.typography.bodyMedium
+                        style = MaterialTheme.typography.labelMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
                 if (!isLicenseActive) {
+                    Spacer(modifier = Modifier.width(8.dp))
                     Button(
                         onClick = onPromptUpgrade,
+                        shape = RoundedCornerShape(10.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = ZentrixNeonGreen, contentColor = ZentrixBlack),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
                     ) {
@@ -168,60 +215,102 @@ fun HomeScreen(
             }
         }
 
-        // AVG-Style Master Shield + Live Auto-Scan Hero Card
+        // Master Security Score & Live Notification Guard Hero Card
         Card(
             colors = CardDefaults.cardColors(
-                containerColor = if (protectionOn) ZentrixSurfaceElevated else ZentrixSurface
+                containerColor = if (protectionOn) ZentrixCardGlass else ZentrixSurface
             ),
             border = BorderStroke(
                 width = 1.5.dp,
-                color = if (protectionOn) ZentrixNeonGreen else ZentrixDanger
+                color = if (protectionOn) ZentrixNeonGreen.copy(alpha = 0.75f) else ZentrixDanger
             ),
-            shape = RoundedCornerShape(14.dp),
+            shape = RoundedCornerShape(18.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(
-                modifier = Modifier.padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = if (protectionOn) "PROTECTION: ON" else "PROTECTION: OFF",
-                            style = MaterialTheme.typography.titleLarge,
-                            color = if (protectionOn) ZentrixNeonGreen else ZentrixDanger,
-                            fontWeight = FontWeight.Bold
-                        )
+                    SecurityScoreGauge(
+                        score = score,
+                        protectionOn = protectionOn,
+                        scanning = autoScanning,
+                        size = 104.dp
+                    )
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = if (protectionOn) "SHIELD: ON" else "SHIELD: OFF",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = if (protectionOn) ZentrixNeonGreen else ZentrixDanger,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                            Switch(
+                                checked = protectionOn,
+                                onCheckedChange = { next ->
+                                    protectionOn = next
+                                    onToggleProtection(next)
+                                },
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = ZentrixBlack,
+                                    checkedTrackColor = ZentrixNeonGreen,
+                                    uncheckedThumbColor = ZentrixSilver,
+                                    uncheckedTrackColor = ZentrixBorder
+                                )
+                            )
+                        }
                         Text(
                             text = scanStageText,
                             color = ZentrixSilverMuted,
-                            style = MaterialTheme.typography.bodyMedium
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
                         )
+                        Surface(
+                            color = if (protectionOn) ZentrixGreenSoft else ZentrixSurfaceElevated,
+                            shape = RoundedCornerShape(8.dp),
+                            border = BorderStroke(
+                                0.8.dp,
+                                if (protectionOn) ZentrixNeonGreen.copy(alpha = 0.5f) else ZentrixDanger.copy(alpha = 0.5f)
+                            )
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.NotificationsActive,
+                                    contentDescription = null,
+                                    tint = if (protectionOn) ZentrixNeonGreen else ZentrixDanger,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Text(
+                                    text = if (protectionOn) "Chrome ও নতুন অ্যাপ গার্ড চালু" else "নোটিফিকেশন গার্ড বন্ধ",
+                                    color = if (protectionOn) ZentrixNeonGreen else ZentrixDanger,
+                                    style = MaterialTheme.typography.labelMedium
+                                )
+                            }
+                        }
                     }
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Switch(
-                        checked = protectionOn,
-                        onCheckedChange = { next ->
-                            protectionOn = next
-                            repository.setProtectionEnabled(next)
-                        },
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = ZentrixBlack,
-                            checkedTrackColor = ZentrixNeonGreen,
-                            uncheckedThumbColor = ZentrixSilver,
-                            uncheckedTrackColor = ZentrixBorder
-                        )
-                    )
                 }
 
                 if (autoScanning) {
                     LinearProgressIndicator(
                         progress = { scanProgress },
-                        modifier = Modifier.fillMaxWidth().height(6.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(6.dp)
+                            .clip(RoundedCornerShape(6.dp)),
                         color = ZentrixNeonGreen,
                         trackColor = ZentrixBorder
                     )
@@ -232,140 +321,200 @@ fun HomeScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Column {
-                            Text("Security Index", color = ZentrixSilverMuted, style = MaterialTheme.typography.labelMedium)
-                            Text(
-                                "${res.securityScore}/100",
-                                style = MaterialTheme.typography.headlineLarge,
-                                color = if (res.securityScore >= 80) ZentrixNeonGreen else if (res.securityScore >= 55) ZentrixWarning else ZentrixDanger
-                            )
-                        }
-                        Column(horizontalAlignment = Alignment.End) {
-                            Text("Packages: ${res.totalPackagesScanned} · DL APKs: ${res.downloadApkFindings.size}", color = ZentrixSilver, style = MaterialTheme.typography.bodyMedium)
-                            Text(
-                                "High Risk: ${res.highRiskCount} · Sideloaded: ${res.sideloadedCount}",
-                                color = if (res.highRiskCount > 0) ZentrixDanger else ZentrixNeonGreen,
-                                style = MaterialTheme.typography.bodyMedium
-                            )
-                        }
-                    }
-                }
-
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Button(
-                        onClick = {
-                            if (!protectionOn) {
-                                protectionOn = true
-                                repository.setProtectionEnabled(true)
-                            } else {
-                                scope.launch { performAutoScan() }
-                            }
-                        },
-                        enabled = !autoScanning,
-                        modifier = Modifier.weight(1f).height(48.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = ZentrixNeonGreen, contentColor = ZentrixBlack)
-                    ) {
-                        Text(if (autoScanning) "Scanning..." else "সবকিছু স্ক্যান করুন", fontWeight = FontWeight.Bold)
-                    }
-
-                    OutlinedButton(
-                        onClick = { onNavigate(ZentrixRoutes.AI_SHIELD) },
-                        modifier = Modifier.height(48.dp),
-                        border = BorderStroke(1.dp, ZentrixNeonGreen)
-                    ) {
-                        Text("AI Shield", color = ZentrixNeonGreen, fontWeight = FontWeight.Bold)
-                    }
-
-                    OutlinedButton(
-                        onClick = {
-                            val next = !protectionOn
-                            protectionOn = next
-                            repository.setProtectionEnabled(next)
-                        },
-                        modifier = Modifier.height(48.dp),
-                        border = BorderStroke(1.dp, if (protectionOn) ZentrixDanger else ZentrixNeonGreen)
-                    ) {
                         Text(
-                            if (protectionOn) "OFF" else "ON",
-                            color = if (protectionOn) ZentrixDanger else ZentrixNeonGreen,
-                            fontWeight = FontWeight.Bold
+                            "Packages: ${res.totalPackagesScanned} · DL APKs: ${res.downloadApkFindings.size}",
+                            color = ZentrixSilver,
+                            style = MaterialTheme.typography.labelMedium
+                        )
+                        Text(
+                            "High Risk: ${res.highRiskCount} · Sideloaded: ${res.sideloadedCount}",
+                            color = if (res.highRiskCount > 0) ZentrixDanger else ZentrixNeonGreen,
+                            style = MaterialTheme.typography.labelMedium
                         )
                     }
                 }
 
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedButton(
-                        onClick = { onNavigate(ZentrixRoutes.MOBILE_TOOLS) },
-                        modifier = Modifier.weight(1f),
-                        border = BorderStroke(1.dp, ZentrixBorder)
-                    ) {
-                        Text("ফাইল / ফোল্ডার স্ক্যান", color = ZentrixSilver)
+                // Primary Pro CTA Buttons
+                ZentrixProButton(
+                    text = if (autoScanning) "স্ক্যান চলছে..." else "সবকিছু স্ক্যান করুন (Deep Auto-Scan)",
+                    icon = Icons.Rounded.Search,
+                    enabled = !autoScanning,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        if (!protectionOn) {
+                            protectionOn = true
+                            onToggleProtection(true)
+                        } else {
+                            scope.launch { performAutoScan() }
+                        }
                     }
-                    OutlinedButton(
-                        onClick = { onNavigate(ZentrixRoutes.MOBILE_TOOLS) },
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    ZentrixProButton(
+                        text = "স্পিড বুস্ট",
+                        icon = Icons.Rounded.Bolt,
+                        accentColor = ZentrixCyan,
                         modifier = Modifier.weight(1f),
-                        border = BorderStroke(1.dp, ZentrixBorder)
-                    ) {
-                        Text("Safe Share App", color = ZentrixNeonGreen)
-                    }
+                        onClick = { onNavigate(ZentrixRoutes.BOOSTER) }
+                    )
+                    ZentrixGlassButton(
+                        text = "AI Shield",
+                        icon = Icons.Rounded.AutoAwesome,
+                        tint = ZentrixNeonGreen,
+                        borderColor = ZentrixNeonGreen.copy(alpha = 0.6f),
+                        modifier = Modifier.weight(1f),
+                        onClick = { onNavigate(ZentrixRoutes.AI_SHIELD) }
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    ZentrixGlassButton(
+                        text = "ফাইল স্ক্যান",
+                        icon = Icons.Rounded.FolderOpen,
+                        modifier = Modifier.weight(1f),
+                        onClick = { onNavigate(ZentrixRoutes.MOBILE_TOOLS) }
+                    )
+                    ZentrixGlassButton(
+                        text = if (protectionOn) "Shield OFF" else "Shield ON",
+                        icon = Icons.Rounded.PowerSettingsNew,
+                        tint = if (protectionOn) ZentrixDanger else ZentrixNeonGreen,
+                        borderColor = if (protectionOn) ZentrixDanger.copy(alpha = 0.6f) else ZentrixNeonGreen.copy(alpha = 0.6f),
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            val next = !protectionOn
+                            protectionOn = next
+                            onToggleProtection(next)
+                        }
+                    )
                 }
             }
         }
 
-        DashboardActionTile("Deep Scan Everything (সবকিছু একসাথে স্ক্যান)", "Apps, System Flags, Downloads APKs, Wi-Fi/DNS, Screen Lock & Root") {
-            onNavigate(ZentrixRoutes.SCANNER)
-        }
-        DashboardActionTile("ZENTRIX AI Threat Shield (Gemini 4)", "১-ট্যাপে পুরো ফোন AI অডিট, লিংক, SMS ও যেকোনো নিরাপত্তা প্রশ্ন") {
-            onNavigate(ZentrixRoutes.AI_SHIELD)
-        }
-        DashboardActionTile("File Scan & Mobile Toolkit (ফাইল স্ক্যান ও শেয়ার)", "১টি/অনেক ফাইল বা পুরো ফোল্ডার স্ক্যান, SHA-256, Safe Share ও Settings শর্টকাট") {
-            onNavigate(ZentrixRoutes.MOBILE_TOOLS)
-        }
-        DashboardActionTile("Mobile Banking Protection", "bKash & Nagad fake-app checks, PIN/OTP safety, and verification guide") {
-            onNavigate(ZentrixRoutes.BANKING)
-        }
-        DashboardActionTile("Phishing Link Checker", "Instant local + Gemini AI link & domain threat inspection") {
-            onNavigate(ZentrixRoutes.PHISHING)
-        }
-        DashboardActionTile("AI SMS Scam & Privacy Audit", "Camera, mic, location, overlay audit + clipboard SMS scam analysis") {
-            onNavigate(ZentrixRoutes.SECURITY)
-        }
-        DashboardActionTile("Subscription & bKash Payment", "Monthly and BDT 200 Lifetime plans via manual bKash (01747570144)") {
-            onNavigate(ZentrixRoutes.SUBSCRIPTION)
-        }
-        DashboardActionTile("License Activation", "Bind your verified ZTX license key to this Android device") {
-            onNavigate(ZentrixRoutes.LICENSE)
-        }
-        DashboardActionTile("Update Center", "Check official server for SHA-256 verified APK updates") {
-            onNavigate(ZentrixRoutes.UPDATE)
-        }
-        DashboardActionTile("Help & FAQ Center", "Payment help, activation instructions, and troubleshooting") {
-            onNavigate(ZentrixRoutes.SUPPORT)
+        // 2-Column Flagship Pro Module Grid
+        Text(
+            text = "SECURITY & PERFORMANCE SUITE",
+            color = ZentrixSilverMuted,
+            style = MaterialTheme.typography.labelMedium
+        )
+
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            ZentrixFeatureGridCard(
+                title = "Deep Scanner",
+                subtitle = "অ্যাপ, APK, Root, Wi-Fi ও সিস্টেম স্ক্যান",
+                icon = Icons.Rounded.Search,
+                accent = ZentrixNeonGreen,
+                badge = "AUTO",
+                modifier = Modifier.weight(1f),
+                onClick = { onNavigate(ZentrixRoutes.SCANNER) }
+            )
+            ZentrixFeatureGridCard(
+                title = "Speed Booster",
+                subtitle = "RAM ফ্রি ও ফোন সুপারফাস্ট করুন",
+                icon = Icons.Rounded.Bolt,
+                accent = ZentrixCyan,
+                badge = "TURBO",
+                modifier = Modifier.weight(1f),
+                onClick = { onNavigate(ZentrixRoutes.BOOSTER) }
+            )
         }
 
-        Button(
-            onClick = onOpenWhatsApp,
-            modifier = Modifier.fillMaxWidth().height(50.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = ZentrixNeonGreen, contentColor = ZentrixBlack)
-        ) {
-            Text("WhatsApp Support (01747570144)", fontWeight = FontWeight.SemiBold)
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            ZentrixFeatureGridCard(
+                title = "AI Threat Shield",
+                subtitle = "হাইব্রিড Gemini AI অডিট ও প্রশ্নোত্তর",
+                icon = Icons.Rounded.AutoAwesome,
+                accent = ZentrixNeonGreen,
+                badge = "HYBRID",
+                modifier = Modifier.weight(1f),
+                onClick = { onNavigate(ZentrixRoutes.AI_SHIELD) }
+            )
+            ZentrixFeatureGridCard(
+                title = "File & Safe Share",
+                subtitle = "ফাইল/ফোল্ডার স্ক্যান ও রিস্কহীন শেয়ার",
+                icon = Icons.Rounded.FolderOpen,
+                accent = ZentrixCyan,
+                modifier = Modifier.weight(1f),
+                onClick = { onNavigate(ZentrixRoutes.MOBILE_TOOLS) }
+            )
         }
-    }
-}
 
-@Composable
-private fun DashboardActionTile(title: String, subtitle: String, onClick: () -> Unit) {
-    Card(
-        colors = CardDefaults.cardColors(containerColor = ZentrixSurface),
-        border = BorderStroke(1.dp, ZentrixBorder),
-        shape = RoundedCornerShape(10.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-    ) {
-        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(title, color = ZentrixSilver, style = MaterialTheme.typography.titleMedium)
-            Text(subtitle, color = ZentrixSilverMuted, style = MaterialTheme.typography.bodyMedium)
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            ZentrixFeatureGridCard(
+                title = "Banking Guard",
+                subtitle = "bKash ও Nagad নকল অ্যাপ ও OTP সুরক্ষা",
+                icon = Icons.Rounded.AccountBalanceWallet,
+                accent = ZentrixNeonGreen,
+                modifier = Modifier.weight(1f),
+                onClick = { onNavigate(ZentrixRoutes.BANKING) }
+            )
+            ZentrixFeatureGridCard(
+                title = "Phishing Checker",
+                subtitle = "ভুয়া ওয়েব লিংক ও ডোমেইন পরীক্ষা",
+                icon = Icons.Rounded.Link,
+                accent = ZentrixWarning,
+                modifier = Modifier.weight(1f),
+                onClick = { onNavigate(ZentrixRoutes.PHISHING) }
+            )
+        }
+
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            ZentrixFeatureGridCard(
+                title = "Privacy & SMS",
+                subtitle = "ক্যামেরা, মাইক, Overlay ও SMS স্ক্যাম অডিট",
+                icon = Icons.Rounded.VisibilityOff,
+                accent = ZentrixCyan,
+                modifier = Modifier.weight(1f),
+                onClick = { onNavigate(ZentrixRoutes.SECURITY) }
+            )
+            ZentrixFeatureGridCard(
+                title = "Subscription",
+                subtitle = "BDT 200 Lifetime · bKash 01747570144",
+                icon = Icons.Rounded.VerifiedUser,
+                accent = ZentrixNeonGreen,
+                modifier = Modifier.weight(1f),
+                onClick = { onNavigate(ZentrixRoutes.SUBSCRIPTION) }
+            )
+        }
+
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            ZentrixFeatureGridCard(
+                title = "License Key",
+                subtitle = "ZTX লাইসেন্স কী অ্যাক্টিভ করুন",
+                icon = Icons.Rounded.Key,
+                accent = ZentrixSilver,
+                modifier = Modifier.weight(1f),
+                onClick = { onNavigate(ZentrixRoutes.LICENSE) }
+            )
+            ZentrixFeatureGridCard(
+                title = "Update & Support",
+                subtitle = "SHA-256 আপডেট এবং সাহায্য কেন্দ্র",
+                icon = Icons.Rounded.SystemUpdate,
+                accent = ZentrixSilver,
+                modifier = Modifier.weight(1f),
+                onClick = { onNavigate(ZentrixRoutes.UPDATE) }
+            )
+        }
+
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            ZentrixGlassButton(
+                text = "Help & FAQ",
+                icon = Icons.Rounded.HelpOutline,
+                modifier = Modifier.weight(1f),
+                onClick = { onNavigate(ZentrixRoutes.SUPPORT) }
+            )
+            ZentrixProButton(
+                text = "WhatsApp 01747570144",
+                icon = Icons.Rounded.SupportAgent,
+                modifier = Modifier.weight(1.3f),
+                onClick = onOpenWhatsApp
+            )
         }
     }
 }

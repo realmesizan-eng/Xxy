@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -14,57 +16,71 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.zentrix.security.BuildConfig
 import com.zentrix.security.data.repository.ZentrixRepository
+import com.zentrix.security.ui.components.ZentrixGlassButton
+import com.zentrix.security.ui.components.ZentrixProButton
+import com.zentrix.security.ui.components.ZentrixTopHeader
 import com.zentrix.security.ui.theme.*
+import kotlinx.coroutines.launch
 
 @Composable
 fun SettingsScreen(
     repository: ZentrixRepository,
+    onToggleProtection: (Boolean) -> Unit,
     onOpenWhatsApp: () -> Unit,
     onBack: () -> Unit
 ) {
+    val scope = rememberCoroutineScope()
     var protectionOn by remember { mutableStateOf(repository.isProtectionEnabled()) }
     var serverUrl by remember { mutableStateOf(repository.getServerBaseUrl()) }
     var serverMsg by remember { mutableStateOf<String?>(null) }
+    var serverHealthy by remember { mutableStateOf<Boolean?>(null) }
+    var testingServer by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(ZentrixBlack)
             .verticalScroll(rememberScrollState())
-            .padding(20.dp),
+            .padding(horizontal = 18.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("Settings & Privacy", style = MaterialTheme.typography.titleLarge, color = ZentrixSilver)
-            TextButton(onClick = onBack) { Text("Back", color = ZentrixSilver) }
-        }
+        ZentrixTopHeader(
+            title = "Settings & Privacy",
+            subtitle = "সার্ভার কানেকশন, শিল্ড ও প্রাইভেসি",
+            onBack = onBack
+        )
 
         Card(
-            colors = CardDefaults.cardColors(containerColor = ZentrixSurface),
-            border = BorderStroke(1.dp, if (protectionOn) ZentrixNeonGreen else ZentrixBorder),
-            shape = RoundedCornerShape(10.dp),
+            colors = CardDefaults.cardColors(containerColor = ZentrixCardGlass),
+            border = BorderStroke(1.2.dp, if (protectionOn) ZentrixNeonGreen.copy(alpha = 0.7f) else ZentrixBorder),
+            shape = RoundedCornerShape(16.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(14.dp),
+                    .padding(16.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("ZENTRIX Protection Shield", color = ZentrixSilver, fontWeight = FontWeight.SemiBold)
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text("ZENTRIX Live Notification Shield", color = ZentrixSilver, fontWeight = FontWeight.Bold)
                     Text(
-                        if (protectionOn) "Currently ON" else "Currently OFF",
+                        if (protectionOn) {
+                            "ON — স্ট্যাটাস বার নোটিফিকেশন, Chrome ডাউনলোড ও নতুন অ্যাপ মনিটর সক্রিয়"
+                        } else {
+                            "OFF — রিয়েল-টাইম নোটিফিকেশন শিল্ড বন্ধ রয়েছে"
+                        },
                         color = if (protectionOn) ZentrixNeonGreen else ZentrixDanger,
                         style = MaterialTheme.typography.labelMedium
                     )
                 }
+                Spacer(modifier = Modifier.width(10.dp))
                 Switch(
                     checked = protectionOn,
                     onCheckedChange = { next ->
                         protectionOn = next
-                        repository.setProtectionEnabled(next)
+                        onToggleProtection(next)
                     },
                     colors = SwitchDefaults.colors(
                         checkedThumbColor = ZentrixBlack,
@@ -77,44 +93,101 @@ fun SettingsScreen(
         }
 
         Card(
-            colors = CardDefaults.cardColors(containerColor = ZentrixSurface),
+            colors = CardDefaults.cardColors(containerColor = ZentrixCardGlass),
             border = BorderStroke(1.dp, ZentrixBorder),
-            shape = RoundedCornerShape(10.dp),
+            shape = RoundedCornerShape(16.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
-            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Backend Server URL", color = ZentrixSilver, fontWeight = FontWeight.SemiBold)
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Backend & Admin Server URL", color = ZentrixSilver, fontWeight = FontWeight.Bold)
+                Text(
+                    "নোট: আপনার অ্যাপের Deep Scan, Speed Booster ও On-Device AI অফলাইনেও কাজ করে। লাইভ লাইসেন্স ও পেমেন্ট সিঙ্ক করতে আপনার পাবলিক HTTPS / Render সার্ভার URL এখানে সেভ করুন (ওয়েব অ্যাডমিন প্যানেল খুলুন ব্রাউজারে /admin ঠিকানায়)।",
+                    color = ZentrixSilverMuted,
+                    style = MaterialTheme.typography.bodyMedium
+                )
                 OutlinedTextField(
                     value = serverUrl,
                     onValueChange = { serverUrl = it },
-                    label = { Text("HTTPS Backend or Local Wi-Fi Server URL") },
+                    label = { Text("Public HTTPS or Render Server URL") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
-                Button(
-                    onClick = {
-                        repository.updateServerBaseUrl(serverUrl)
-                            .onSuccess {
-                                serverUrl = it
-                                serverMsg = "Updated server URL: $it"
-                            }
-                            .onFailure { serverMsg = it.message }
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = ZentrixNeonGreen, contentColor = ZentrixBlack)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text("Save Server URL")
+                    ZentrixProButton(
+                        text = "Save URL",
+                        icon = Icons.Rounded.Save,
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            repository.updateServerBaseUrl(serverUrl)
+                                .onSuccess {
+                                    serverUrl = it
+                                    serverHealthy = null
+                                    serverMsg = "Saved URL: $it"
+                                }
+                                .onFailure {
+                                    serverHealthy = false
+                                    serverMsg = it.message
+                                }
+                        }
+                    )
+                    ZentrixGlassButton(
+                        text = if (testingServer) "Testing..." else "Test Server",
+                        icon = Icons.Rounded.NetworkCheck,
+                        tint = ZentrixCyan,
+                        borderColor = ZentrixCyan.copy(alpha = 0.6f),
+                        enabled = !testingServer,
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            repository.updateServerBaseUrl(serverUrl)
+                                .onSuccess { saved ->
+                                    serverUrl = saved
+                                    testingServer = true
+                                    scope.launch {
+                                        repository.testServerConnection()
+                                            .onSuccess { ok ->
+                                                serverHealthy = true
+                                                serverMsg = ok
+                                            }
+                                            .onFailure { ex ->
+                                                serverHealthy = false
+                                                serverMsg = ex.message
+                                            }
+                                        testingServer = false
+                                    }
+                                }
+                                .onFailure {
+                                    serverHealthy = false
+                                    serverMsg = it.message
+                                }
+                        }
+                    )
                 }
-                serverMsg?.let { Text(it, color = ZentrixNeonGreen, style = MaterialTheme.typography.labelMedium) }
+                serverMsg?.let { msg ->
+                    Text(
+                        text = msg,
+                        color = when (serverHealthy) {
+                            true -> ZentrixNeonGreen
+                            false -> ZentrixWarning
+                            null -> ZentrixSilver
+                        },
+                        style = MaterialTheme.typography.labelMedium
+                    )
+                }
             }
         }
 
         Card(
-            colors = CardDefaults.cardColors(containerColor = ZentrixSurface),
+            colors = CardDefaults.cardColors(containerColor = ZentrixCardGlass),
             border = BorderStroke(1.dp, ZentrixBorder),
-            shape = RoundedCornerShape(10.dp),
+            shape = RoundedCornerShape(16.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
-            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Device & Build Information", color = ZentrixSilver, fontWeight = FontWeight.SemiBold)
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Device & Build Information", color = ZentrixSilver, fontWeight = FontWeight.Bold)
                 Text("Device: ${repository.getDeviceLabel()}", color = ZentrixSilverMuted)
                 Text("Device ID: ${repository.getDeviceIdentifier()}", color = ZentrixNeonGreen, style = MaterialTheme.typography.labelMedium)
                 Text("App Version: ${BuildConfig.VERSION_NAME} (Code ${BuildConfig.VERSION_CODE})", color = ZentrixSilverMuted)
@@ -122,13 +195,13 @@ fun SettingsScreen(
         }
 
         Card(
-            colors = CardDefaults.cardColors(containerColor = ZentrixSurface),
+            colors = CardDefaults.cardColors(containerColor = ZentrixCardGlass),
             border = BorderStroke(1.dp, ZentrixBorder),
-            shape = RoundedCornerShape(10.dp),
+            shape = RoundedCornerShape(16.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
-            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Privacy Policy & Scan Limitations", color = ZentrixSilver, fontWeight = FontWeight.SemiBold)
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Privacy Policy & Scan Limitations", color = ZentrixSilver, fontWeight = FontWeight.Bold)
                 Text(
                     "• ZENTRIX requests only essential Android permissions and follows Google Play data safety standards.",
                     color = ZentrixSilverMuted
@@ -148,12 +221,11 @@ fun SettingsScreen(
             }
         }
 
-        Button(
-            onClick = onOpenWhatsApp,
-            modifier = Modifier.fillMaxWidth().height(48.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = ZentrixNeonGreen, contentColor = ZentrixBlack)
-        ) {
-            Text("WhatsApp Support (01747570144)")
-        }
+        ZentrixProButton(
+            text = "WhatsApp Support (01747570144)",
+            icon = Icons.Rounded.SupportAgent,
+            modifier = Modifier.fillMaxWidth(),
+            onClick = onOpenWhatsApp
+        )
     }
 }

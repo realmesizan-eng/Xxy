@@ -6,9 +6,12 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -16,6 +19,9 @@ import com.zentrix.security.data.model.AiAnalyzeResponse
 import com.zentrix.security.data.repository.ZentrixRepository
 import com.zentrix.security.domain.FullDeviceAuditResult
 import com.zentrix.security.domain.SecurityAnalyzer
+import com.zentrix.security.ui.components.ZentrixGlassButton
+import com.zentrix.security.ui.components.ZentrixProButton
+import com.zentrix.security.ui.components.ZentrixTopHeader
 import com.zentrix.security.ui.theme.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -42,23 +48,22 @@ fun ScannerScreen(
         scanning = true
         aiError = null
         progress = 0.2f
-        stageLabel = "Inspecting user & system packages via PackageManager..."
-        delay(200)
+        stageLabel = "ইনস্টল করা অ্যাপ ও সিস্টেম প্যাকেজ স্ক্যান চলছে..."
+        delay(180)
         progress = 0.55f
-        stageLabel = "Checking dangerous permission combinations & bKash/Nagad clones..."
-        delay(200)
+        stageLabel = "বিপজ্জনক পারমিশন ও bKash/Nagad ক্লোন যাচাই হচ্ছে..."
+        delay(180)
         progress = 0.85f
-        stageLabel = "Auditing ADB, Developer Options, OS Patch & Network Transport..."
+        stageLabel = "ADB, Downloads APK, Wi-Fi, Private DNS ও Root অডিট..."
         val result = withContext(Dispatchers.Default) {
             analyzer.runFullSystemAudit()
         }
         progress = 1.0f
         audit = result
-        stageLabel = "Full audit complete · Score ${result.securityScore}/100"
+        stageLabel = "সম্পূর্ণ স্ক্যান শেষ · Score ${result.securityScore}/100"
         scanning = false
     }
 
-    // Automatically run full device scan when opening ScannerScreen
     LaunchedEffect(Unit) {
         runFullScan()
     }
@@ -67,13 +72,14 @@ fun ScannerScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(ZentrixBlack)
-            .padding(20.dp),
+            .padding(horizontal = 18.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("Deep Auto-Scan", style = MaterialTheme.typography.titleLarge, color = ZentrixSilver)
-            TextButton(onClick = onBack) { Text("Back", color = ZentrixSilver) }
-        }
+        ZentrixTopHeader(
+            title = "Deep Auto-Scan",
+            subtitle = "সব অ্যাপ, সিস্টেম ও ডাউনলোড APK অডিট",
+            onBack = onBack
+        )
 
         Text(
             stageLabel,
@@ -84,25 +90,33 @@ fun ScannerScreen(
         if (scanning) {
             LinearProgressIndicator(
                 progress = { progress },
-                modifier = Modifier.fillMaxWidth().height(6.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(6.dp)
+                    .clip(RoundedCornerShape(6.dp)),
                 color = ZentrixNeonGreen,
                 trackColor = ZentrixBorder
             )
         }
 
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(
-                onClick = { scope.launch { runFullScan() } },
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            ZentrixProButton(
+                text = if (scanning) "স্ক্যান হচ্ছে..." else "সবকিছু স্ক্যান করুন",
+                icon = Icons.Rounded.Search,
                 enabled = !scanning,
-                modifier = Modifier.weight(1f).height(46.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = ZentrixNeonGreen, contentColor = ZentrixBlack)
-            ) {
-                Text(if (scanning) "সবকিছু স্ক্যান হচ্ছে..." else "সবকিছু স্ক্যান করুন", fontWeight = FontWeight.Bold)
-            }
+                modifier = Modifier.weight(1.3f),
+                onClick = { scope.launch { runFullScan() } }
+            )
 
-            OutlinedButton(
+            ZentrixGlassButton(
+                text = if (aiLoadingPkg == "__FULL_DEVICE__") "AI..." else "AI অডিট",
+                icon = Icons.Rounded.AutoAwesome,
+                tint = ZentrixNeonGreen,
+                borderColor = ZentrixNeonGreen.copy(alpha = 0.6f),
+                enabled = !scanning && audit != null && aiLoadingPkg == null,
+                modifier = Modifier.weight(1f),
                 onClick = {
-                    val current = audit ?: return@OutlinedButton
+                    val current = audit ?: return@ZentrixGlassButton
                     aiLoadingPkg = "__FULL_DEVICE__"
                     aiError = null
                     scope.launch {
@@ -111,13 +125,8 @@ fun ScannerScreen(
                             .onFailure { ex -> aiError = ex.message }
                         aiLoadingPkg = null
                     }
-                },
-                enabled = !scanning && audit != null && aiLoadingPkg == null,
-                modifier = Modifier.height(46.dp),
-                border = BorderStroke(1.dp, ZentrixNeonGreen)
-            ) {
-                Text(if (aiLoadingPkg == "__FULL_DEVICE__") "AI..." else "AI অডিট", color = ZentrixNeonGreen, fontWeight = FontWeight.Bold)
-            }
+                }
+            )
         }
 
         aiError?.let { Text(it, color = ZentrixWarning, style = MaterialTheme.typography.bodyMedium) }
@@ -126,10 +135,10 @@ fun ScannerScreen(
             Card(
                 colors = CardDefaults.cardColors(containerColor = ZentrixSurfaceElevated),
                 border = BorderStroke(1.dp, ZentrixNeonGreen),
-                shape = RoundedCornerShape(10.dp),
+                shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     Text("AI Threat Shield · $pkgName [${res.verdict} ${res.riskScore}/100]", color = ZentrixNeonGreen, fontWeight = FontWeight.Bold)
                     Text(res.banglaSummary, color = ZentrixSilver, style = MaterialTheme.typography.bodyMedium)
                     res.indicators.forEach { Text("• $it", color = ZentrixSilverMuted, style = MaterialTheme.typography.bodyMedium) }
@@ -142,12 +151,12 @@ fun ScannerScreen(
             LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 item {
                     Card(
-                        colors = CardDefaults.cardColors(containerColor = ZentrixSurface),
+                        colors = CardDefaults.cardColors(containerColor = ZentrixCardGlass),
                         border = BorderStroke(1.dp, ZentrixBorder),
-                        shape = RoundedCornerShape(10.dp),
+                        shape = RoundedCornerShape(16.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(
                                 "Security Score: ${res.securityScore}/100 · ${res.totalPackagesScanned} Packages Audited",
                                 color = ZentrixNeonGreen,
@@ -194,12 +203,12 @@ fun ScannerScreen(
 
                 items(res.appReports, key = { it.packageName }) { item ->
                     Card(
-                        colors = CardDefaults.cardColors(containerColor = ZentrixSurface),
+                        colors = CardDefaults.cardColors(containerColor = ZentrixCardGlass),
                         border = BorderStroke(
                             1.dp,
                             if (item.severity == "HIGH") ZentrixDanger else ZentrixBorder
                         ),
-                        shape = RoundedCornerShape(10.dp),
+                        shape = RoundedCornerShape(16.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -238,6 +247,7 @@ fun ScannerScreen(
                                         }
                                     },
                                     enabled = aiLoadingPkg == null,
+                                    shape = RoundedCornerShape(10.dp),
                                     border = BorderStroke(1.dp, ZentrixNeonGreen)
                                 ) {
                                     Text(
@@ -247,6 +257,7 @@ fun ScannerScreen(
                                 }
                                 OutlinedButton(
                                     onClick = { runCatching { context.startActivity(analyzer.createAppInfoIntent(item.packageName)) } },
+                                    shape = RoundedCornerShape(10.dp),
                                     border = BorderStroke(1.dp, ZentrixBorder)
                                 ) {
                                     Text("App Info", color = ZentrixSilver)
@@ -254,6 +265,7 @@ fun ScannerScreen(
                                 if (!item.isSystemApp && item.severity != "LOW") {
                                     OutlinedButton(
                                         onClick = { context.startActivity(analyzer.createSafeUninstallIntent(item.packageName)) },
+                                        shape = RoundedCornerShape(10.dp),
                                         border = BorderStroke(1.dp, ZentrixDanger)
                                     ) {
                                         Text("Uninstall", color = ZentrixDanger)

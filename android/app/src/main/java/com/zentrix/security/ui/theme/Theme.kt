@@ -10,26 +10,30 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
-val ZentrixBlack = Color(0xFF080A0C)
-val ZentrixSurface = Color(0xFF101419)
-val ZentrixSurfaceElevated = Color(0xFF171D24)
-val ZentrixBorder = Color(0xFF252E38)
+val ZentrixBlack = Color(0xFF06090D)
+val ZentrixSurface = Color(0xFF0D131A)
+val ZentrixSurfaceElevated = Color(0xFF131C26)
+val ZentrixCardGlass = Color(0xFF101920)
+val ZentrixBorder = Color(0xFF212C38)
+val ZentrixBorderActive = Color(0xFF2B4A38)
 val ZentrixNeonGreen = Color(0xFF39FF14)
-val ZentrixGreenMuted = Color(0xFF1F9D45)
-val ZentrixSilver = Color(0xFFC8D0D8)
-val ZentrixSilverMuted = Color(0xFF8894A2)
+val ZentrixCyan = Color(0xFF00E5FF)
+val ZentrixGreenMuted = Color(0xFF16A34A)
+val ZentrixGreenSoft = Color(0xFF0E2218)
+val ZentrixSilver = Color(0xFFE6EDF5)
+val ZentrixSilverMuted = Color(0xFF8C9AAD)
 val ZentrixWarning = Color(0xFFF59E0B)
-val ZentrixDanger = Color(0xFFEF4444)
+val ZentrixDanger = Color(0xFFFF4D6A)
 
 private val ZentrixDarkColorScheme = darkColorScheme(
     primary = ZentrixNeonGreen,
     onPrimary = ZentrixBlack,
-    secondary = ZentrixSilver,
+    secondary = ZentrixCyan,
     onSecondary = ZentrixBlack,
     background = ZentrixBlack,
-    onBackground = Color(0xFFE6ECF2),
+    onBackground = ZentrixSilver,
     surface = ZentrixSurface,
-    onSurface = Color(0xFFE6ECF2),
+    onSurface = ZentrixSilver,
     surfaceVariant = ZentrixSurfaceElevated,
     onSurfaceVariant = ZentrixSilverMuted,
     outline = ZentrixBorder,
@@ -40,32 +44,33 @@ private val ZentrixDarkColorScheme = darkColorScheme(
 private val ZentrixTypography = Typography(
     headlineLarge = TextStyle(
         fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.Bold,
+        fontWeight = FontWeight.ExtraBold,
         fontSize = 26.sp,
-        lineHeight = 32.sp
+        lineHeight = 32.sp,
+        letterSpacing = (-0.3).sp
     ),
     titleLarge = TextStyle(
         fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 19.sp,
-        lineHeight = 25.sp
+        fontWeight = FontWeight.Bold,
+        fontSize = 20.sp,
+        lineHeight = 26.sp
     ),
     titleMedium = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 16.sp,
-        lineHeight = 22.sp
+        fontSize = 15.sp,
+        lineHeight = 21.sp
     ),
     bodyMedium = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Normal,
-        fontSize = 14.sp,
-        lineHeight = 20.sp
+        fontSize = 13.5.sp,
+        lineHeight = 19.sp
     ),
     labelMedium = TextStyle(
         fontFamily = FontFamily.Monospace,
         fontWeight = FontWeight.Medium,
-        fontSize = 12.sp,
+        fontSize = 11.5.sp,
         lineHeight = 16.sp
     )
 )

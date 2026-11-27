@@ -176,6 +176,70 @@ class ActivateBody(BaseModel):
     deviceLabel: str = "Android Device"
 
 
+@app.get("/api/health")
+def health_check():
+    return {"status": "ok", "service": "ZENTRIX FastAPI Backend", "timestamp": datetime.now(timezone.utc).isoformat()}
+
+
+@app.get("/api/support/info")
+def support_info():
+    return {
+        "appName": "ZENTRIX",
+        "tagline": "Your Digital World. Our Protection.",
+        "supportNumber": "01747570144",
+        "whatsappUrl": "https://wa.me/8801747570144",
+        "paymentMethod": "Manual bKash Send Money",
+        "bkashReceiverNumber": "01747570144",
+    }
+
+
+@app.get("/api/plans")
+def list_plans(db: Session = Depends(get_db)):
+    plans = db.query(Plan).filter(Plan.is_active == True).all()
+    if not plans:
+        return {
+            "paymentNumber": "01747570144",
+            "paymentMethod": "Manual bKash Send Money",
+            "plans": [
+                {"id": 1, "code": "MONTHLY_GUARD", "name": "ZENTRIX Monthly Protection", "billing_type": "monthly", "price_bdt": 50, "duration_days": 30, "device_limit": 1},
+                {"id": 2, "code": "LIFETIME_GUARD", "name": "ZENTRIX Lifetime License", "billing_type": "lifetime", "price_bdt": 200, "duration_days": None, "device_limit": 1},
+            ],
+        }
+    return {"paymentNumber": "01747570144", "paymentMethod": "Manual bKash Send Money", "plans": plans}
+
+
+class AdminLoginBody(BaseModel):
+    email: EmailStr
+    password: str = Field(min_length=1, max_length=128)
+
+
+@app.get("/api/admin/bootstrap-status")
+def admin_bootstrap_status():
+    configured = bool(ADMIN_PASSWORD)
+    return {"configured": configured, "mode": "configured" if configured else "unclaimed"}
+
+
+@app.post("/api/admin/login")
+def admin_login(body: AdminLoginBody):
+    if not ADMIN_PASSWORD:
+        raise HTTPException(status_code=412, detail="Set ADMIN_EMAIL and ADMIN_PASSWORD environment variables.")
+    expected_email = ADMIN_EMAIL or "owner@zentrix.sec"
+    email_ok = hmac.compare_digest(body.email.strip().lower(), expected_email)
+    pass_ok = hmac.compare_digest(body.password, ADMIN_PASSWORD)
+    if not (email_ok and pass_ok):
+        raise HTTPException(status_code=401, detail="Invalid administrator email or password.")
+    return {"token": issue_token("admin-owner", expected_email, "admin"), "admin": {"email": expected_email}}
+
+
+@app.get("/api/admin/reports")
+def admin_reports(auth=Depends(require_role("admin")), db: Session = Depends(get_db)):
+    return {
+        "totalCustomers": db.query(User).count(),
+        "pendingPaymentsCount": db.query(Payment).filter(Payment.status == "PENDING").count(),
+        "apkReleasesCount": db.query(ApkRelease).count(),
+    }
+
+
 @app.post("/api/auth/register")
 def register(body: RegisterBody, db: Session = Depends(get_db)):
     if db.query(User).filter(User.email == body.email.lower()).first():

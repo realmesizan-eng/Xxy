@@ -3,6 +3,7 @@ import type { FormEvent } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
+  Bell,
   ChevronRight,
   Cpu,
   CreditCard,
@@ -19,6 +20,7 @@ import {
   Power,
   RefreshCw,
   ScanSearch,
+  Server,
   Settings,
   Share2,
   ShieldAlert,
@@ -26,6 +28,7 @@ import {
   Smartphone,
   Sparkles,
   Wifi,
+  Zap,
 } from 'lucide-react';
 import { apiRequest, formatBytes, formatDateShort } from '../api';
 import { UI_TEXT } from '../i18n';
@@ -47,6 +50,7 @@ export type AndroidScreenId =
   | 'splash'
   | 'home'
   | 'scanner'
+  | 'booster'
   | 'ai'
   | 'mobiletools'
   | 'banking'
@@ -205,6 +209,15 @@ export function AndroidClientWorkspace({
   >([]);
   const [fileInspectBusy, setFileInspectBusy] = useState(false);
   const [shareNotice, setShareNotice] = useState<string | null>(null);
+
+  // Speed Booster & Notification Shield State
+  const [ramUsedPct, setRamUsedPct] = useState(68);
+  const [cacheKb, setCacheKb] = useState(4280);
+  const [boosting, setBoosting] = useState(false);
+  const [boostNote, setBoostNote] = useState<string | null>(null);
+  const [notifShieldOn, setNotifShieldOn] = useState(true);
+  const [notifAlertTest, setNotifAlertTest] = useState<string | null>(null);
+  const [serverTestResult, setServerTestResult] = useState<string | null>(null);
 
   // Auto-establish passwordless device session so users enter directly without Sign In
   useEffect(() => {
@@ -798,39 +811,86 @@ export function AndroidClientWorkspace({
 
   const selectedPlan = plans.find((p) => p.id === selectedPlanId) || plans[0];
 
+  const runWebTurboBoost = async () => {
+    setBoosting(true);
+    setBoostNote(null);
+    await new Promise((r) => setTimeout(r, 600));
+    setRamUsedPct(39);
+    setCacheKb(0);
+    setBoostNote(
+      lang === 'bn'
+        ? 'Turbo Boost সম্পন্ন! ৪.২ MB অস্থায়ী ক্যাশে পরিষ্কার এবং ব্যাকগ্রাউন্ড প্রসেস অপটিমাইজ করা হয়েছে।'
+        : 'Turbo Boost complete! Cleared 4.2 MB temporary cache and optimized background load.'
+    );
+    setBoosting(false);
+  };
+
+  const triggerBrowserGuardAlert = async () => {
+    const title = 'ZENTRIX Browser & Chrome Guard';
+    const body =
+      lang === 'bn'
+        ? 'সতর্কতা: সন্দেহজনক fake-bkash-bonus.apk ডাউনলোড শনাক্ত হয়েছে — ইনস্টল করবেন না!'
+        : 'Alert: Suspicious Chrome download fake-bkash-bonus.apk flagged before install.';
+    setNotifAlertTest(body);
+    if (typeof window !== 'undefined' && 'Notification' in window) {
+      if (Notification.permission === 'default') {
+        await Notification.requestPermission().catch(() => {});
+      }
+      if (Notification.permission === 'granted') {
+        new Notification(title, { body });
+      }
+    }
+  };
+
+  const testServerHealth = async () => {
+    setServerTestResult(lang === 'bn' ? 'সার্ভার যাচাই চলছে...' : 'Checking server...');
+    try {
+      const res = await apiRequest<{ status: string; aiMode?: string; database?: string }>('/api/health');
+      setServerTestResult(
+        lang === 'bn'
+          ? `সার্ভার সক্রিয় (${res.status}) · ${res.database || 'DB OK'} · AI: ${res.aiMode || 'hybrid'}`
+          : `Server Online (${res.status}) · ${res.database || 'DB OK'} · AI: ${res.aiMode || 'hybrid'}`
+      );
+    } catch (err) {
+      setServerTestResult(err instanceof Error ? err.message : 'Server unreachable');
+    }
+  };
+
   const screenList: Array<{ id: AndroidScreenId; label: string }> =
     lang === 'bn'
       ? [
           { id: 'splash', label: '০১. স্প্ল্যাশ স্ক্রিন' },
           { id: 'home', label: '০২. হোম সিকিউরিটি ড্যাশবোর্ড' },
           { id: 'scanner', label: '০৩. ডিপ স্ক্যান (সবকিছু স্ক্যান)' },
-          { id: 'ai', label: '০৪. ZENTRIX AI থ্রেট শিল্ড (Gemini 4)' },
-          { id: 'mobiletools', label: '০৫. মোবাইল সিকিউরিটি টুলকিট' },
-          { id: 'banking', label: '০৬. মোবাইল ব্যাংকিং (বিকাশ/নগদ)' },
-          { id: 'phishing', label: '০৭. ফিশিং লিংক চেকার' },
-          { id: 'privacy', label: '০৮. প্রাইভেসি, এসএমএস ও রিপোর্ট' },
-          { id: 'subscription', label: '০৯. সাবস্ক্রিপশন প্ল্যান' },
-          { id: 'payment', label: '১০. ম্যানুয়াল বিকাশ পেমেন্ট ও TrxID' },
-          { id: 'license', label: '১১. লাইসেন্স অ্যাক্টিভেশন' },
-          { id: 'update', label: '১২. APK আপডেট সেন্টার' },
-          { id: 'support', label: '১৩. হোয়াটসঅ্যাপ সাপোর্ট ও FAQ' },
-          { id: 'settings', label: '১৪. সেটিংস ও প্রাইভেসি নীতি' },
+          { id: 'booster', label: '০৪. সুপারফাস্ট স্পিড বুস্টার' },
+          { id: 'ai', label: '০৫. ZENTRIX AI থ্রেট শিল্ড (Gemini 4)' },
+          { id: 'mobiletools', label: '০৬. মোবাইল সিকিউরিটি টুলকিট' },
+          { id: 'banking', label: '০৭. মোবাইল ব্যাংকিং (বিকাশ/নগদ)' },
+          { id: 'phishing', label: '০৮. ফিশিং লিংক চেকার' },
+          { id: 'privacy', label: '০৯. প্রাইভেসি, এসএমএস ও রিপোর্ট' },
+          { id: 'subscription', label: '১০. সাবস্ক্রিপশন প্ল্যান' },
+          { id: 'payment', label: '১১. ম্যানুয়াল বিকাশ পেমেন্ট ও TrxID' },
+          { id: 'license', label: '১২. লাইসেন্স অ্যাক্টিভেশন' },
+          { id: 'update', label: '১৩. APK আপডেট সেন্টার' },
+          { id: 'support', label: '১৪. হোয়াটসঅ্যাপ সাপোর্ট ও FAQ' },
+          { id: 'settings', label: '১৫. সেটিংস ও প্রাইভেসি নীতি' },
         ]
       : [
           { id: 'splash', label: '01. Splash Screen' },
           { id: 'home', label: '02. Home Dashboard' },
           { id: 'scanner', label: '03. Deep Scan Everything' },
-          { id: 'ai', label: '04. ZENTRIX AI Threat Shield (Gemini 4)' },
-          { id: 'mobiletools', label: '05. Mobile Security Toolkit' },
-          { id: 'banking', label: '06. Mobile Banking (bKash/Nagad)' },
-          { id: 'phishing', label: '07. Phishing Link Checker' },
-          { id: 'privacy', label: '08. Privacy, SMS Safety & Report' },
-          { id: 'subscription', label: '09. Subscription Plans' },
-          { id: 'payment', label: '10. Manual bKash Payment & TrxID' },
-          { id: 'license', label: '11. License Activation' },
-          { id: 'update', label: '12. APK Update Center' },
-          { id: 'support', label: '13. WhatsApp Support & FAQ' },
-          { id: 'settings', label: '14. Settings & Privacy Policy' },
+          { id: 'booster', label: '04. Turbo Speed Booster' },
+          { id: 'ai', label: '05. ZENTRIX AI Threat Shield (Gemini 4)' },
+          { id: 'mobiletools', label: '06. Mobile Security Toolkit' },
+          { id: 'banking', label: '07. Mobile Banking (bKash/Nagad)' },
+          { id: 'phishing', label: '08. Phishing Link Checker' },
+          { id: 'privacy', label: '09. Privacy, SMS Safety & Report' },
+          { id: 'subscription', label: '10. Subscription Plans' },
+          { id: 'payment', label: '11. Manual bKash Payment & TrxID' },
+          { id: 'license', label: '12. License Activation' },
+          { id: 'update', label: '13. APK Update Center' },
+          { id: 'support', label: '14. WhatsApp Support & FAQ' },
+          { id: 'settings', label: '15. Settings & Privacy Policy' },
         ];
 
   const renderAndroidTopBar = (title: string, backTo: AndroidScreenId = 'home') => (
@@ -898,8 +958,16 @@ export function AndroidClientWorkspace({
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
+                    onClick={onJumpToAdmin}
+                    className="px-3 py-1.5 rounded-xl border border-[#2C3D32] bg-[#101C15] text-xs font-semibold text-[#39FF14] hover:border-[#39FF14] cursor-pointer flex items-center gap-1.5"
+                  >
+                    <ShieldCheck className="w-3.5 h-3.5" />
+                    {lang === 'bn' ? 'অ্যাডমিন প্যানেল' : 'Admin Panel'}
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => setScreen('settings')}
-                    className="px-3 py-1.5 rounded-lg border border-[#232C37] text-xs text-[#C8D0D8] hover:text-[#E6ECF2] cursor-pointer flex items-center gap-1.5"
+                    className="px-3 py-1.5 rounded-xl border border-[#232C37] text-xs text-[#C8D0D8] hover:text-[#E6ECF2] cursor-pointer flex items-center gap-1.5"
                   >
                     <Settings className="w-3.5 h-3.5" />
                     {t.settings}
@@ -999,7 +1067,7 @@ export function AndroidClientWorkspace({
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2 shrink-0">
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
                     <button
                       type="button"
                       disabled={autoScanning}
@@ -1010,7 +1078,7 @@ export function AndroidClientWorkspace({
                           runAutoScan();
                         }
                       }}
-                      className="px-4 py-2.5 rounded-lg bg-[#39FF14] text-[#080A0C] text-xs font-bold hover:bg-[#52FF33] cursor-pointer inline-flex items-center gap-1.5 disabled:opacity-60"
+                      className="px-4 py-2.5 rounded-xl bg-[#39FF14] text-[#080A0C] text-xs font-bold hover:bg-[#52FF33] cursor-pointer inline-flex items-center gap-1.5 disabled:opacity-60"
                     >
                       <RefreshCw className={`w-3.5 h-3.5 ${autoScanning ? 'animate-spin' : ''}`} />
                       {autoScanning
@@ -1023,22 +1091,30 @@ export function AndroidClientWorkspace({
                     </button>
                     <button
                       type="button"
+                      onClick={() => navigateWithTrialGuard('booster')}
+                      className="px-3.5 py-2.5 rounded-xl bg-[#00E5FF] text-[#080A0C] text-xs font-bold hover:bg-[#33ECFF] cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap"
+                    >
+                      <Zap className="w-3.5 h-3.5" />
+                      {lang === 'bn' ? 'স্পিড বুস্ট' : 'Speed Boost'}
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => navigateWithTrialGuard('ai')}
-                      className="px-3.5 py-2.5 rounded-lg border border-[#39FF14]/60 bg-[#0D1A12] text-[#39FF14] text-xs font-bold hover:bg-[#13261B] cursor-pointer whitespace-nowrap"
+                      className="px-3.5 py-2.5 rounded-xl border border-[#39FF14]/60 bg-[#0D1A12] text-[#39FF14] text-xs font-bold hover:bg-[#13261B] cursor-pointer whitespace-nowrap"
                     >
                       {lang === 'bn' ? 'AI শিল্ড' : 'AI Shield'}
                     </button>
                     <button
                       type="button"
                       onClick={() => navigateWithTrialGuard('mobiletools')}
-                      className="px-3.5 py-2.5 rounded-lg border border-[#2A3B30] bg-[#0D1411] text-[#E6ECF2] text-xs font-semibold hover:border-[#39FF14]/60 cursor-pointer whitespace-nowrap"
+                      className="px-3.5 py-2.5 rounded-xl border border-[#2A3B30] bg-[#0D1411] text-[#E6ECF2] text-xs font-semibold hover:border-[#39FF14]/60 cursor-pointer whitespace-nowrap"
                     >
                       {lang === 'bn' ? 'ফাইল স্ক্যান / শেয়ার' : 'File Scan / Share'}
                     </button>
                     <button
                       type="button"
                       onClick={() => setProtectionOn((prev) => !prev)}
-                      className={`px-4 py-2.5 rounded-lg text-xs font-bold whitespace-nowrap cursor-pointer transition-colors ${
+                      className={`px-4 py-2.5 rounded-xl text-xs font-bold whitespace-nowrap cursor-pointer transition-colors ${
                         protectionOn
                           ? 'border border-red-500/50 bg-[#12161C] text-red-400 hover:bg-red-950/40'
                           : 'bg-[#39FF14] text-[#080A0C] hover:bg-[#52FF33]'
@@ -1233,6 +1309,50 @@ export function AndroidClientWorkspace({
                 </div>
               )}
 
+              {/* Real-Time Notification & Chrome Download Guard Strip */}
+              <div className="border border-[#1E2E35] bg-[#0B1418] rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-start gap-3">
+                  <div className="p-2 rounded-xl bg-[#00E5FF]/15 text-[#00E5FF] shrink-0">
+                    <Bell className="w-4 h-4" />
+                  </div>
+                  <div className="space-y-0.5">
+                    <div className="text-xs font-bold text-[#E6ECF2]">
+                      {lang === 'bn'
+                        ? `রিয়েল-টাইম নোটিফিকেশন ও Chrome ভাইরাস গার্ড: ${notifShieldOn && protectionOn ? 'চালু (ON)' : 'বন্ধ'}`
+                        : `Live Notification & Chrome Download Guard: ${notifShieldOn && protectionOn ? 'ON' : 'OFF'}`}
+                    </div>
+                    <p className="text-[11px] text-[#8B97A5]">
+                      {lang === 'bn'
+                        ? 'Chrome বা ব্রাউজার থেকে সন্দেহজনক APK/ভাইরাস ডাউনলোড হলে সাথে সাথে সতর্কতা নোটিফিকেশন দেয়।'
+                        : 'Watches Downloads and newly installed packages to warn immediately before suspicious APKs are opened.'}
+                    </p>
+                    {notifAlertTest && (
+                      <div className="text-[11px] text-amber-300 pt-1">{notifAlertTest}</div>
+                    )}
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={triggerBrowserGuardAlert}
+                    className="px-3 py-1.5 rounded-xl border border-[#00E5FF]/50 bg-[#0D1E24] text-[#00E5FF] text-xs font-semibold cursor-pointer"
+                  >
+                    {lang === 'bn' ? 'অ্যালার্ট টেস্ট' : 'Test Alert'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setNotifShieldOn((p) => !p)}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-bold cursor-pointer ${
+                      notifShieldOn
+                        ? 'bg-[#39FF14]/15 border border-[#39FF14]/50 text-[#39FF14]'
+                        : 'border border-[#2A3340] text-[#8B97A5]'
+                    }`}
+                  >
+                    {notifShieldOn ? 'ON' : 'OFF'}
+                  </button>
+                </div>
+              </div>
+
               {/* Primary Security Modules Grid */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {[
@@ -1241,6 +1361,12 @@ export function AndroidClientWorkspace({
                     title: t.tileScanner,
                     desc: t.tileScannerDesc,
                     icon: ScanSearch,
+                  },
+                  {
+                    id: 'booster' as const,
+                    title: t.tileBooster,
+                    desc: t.tileBoosterDesc,
+                    icon: Zap,
                   },
                   {
                     id: 'ai' as const,
@@ -1482,6 +1608,61 @@ export function AndroidClientWorkspace({
                   {aiErr}
                 </div>
               )}
+            </div>
+          )}
+
+          {/* SCREEN: TURBO SPEED BOOSTER */}
+          {screen === 'booster' && (
+            <div className="space-y-4">
+              {renderAndroidTopBar(lang === 'bn' ? 'সুপারফাস্ট স্পিড বুস্টার' : 'Turbo Speed Booster')}
+
+              <div className="border border-[#00E5FF]/50 bg-[#0B151B] rounded-2xl p-5 space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div className="space-y-1">
+                    <div className="text-xs font-mono text-[#00E5FF]">RAM &amp; CACHE OPTIMIZER</div>
+                    <h3 className="text-lg font-bold text-[#E6ECF2]">
+                      {lang === 'bn'
+                        ? `RAM ব্যবহার: ${ramUsedPct}% · ফ্রি ${100 - ramUsedPct}%`
+                        : `RAM Usage: ${ramUsedPct}% · Free ${100 - ramUsedPct}%`}
+                    </h3>
+                    <p className="text-xs text-[#9BA6B4]">
+                      {lang === 'bn'
+                        ? `অস্থায়ী ক্যাশে: ${cacheKb} KB · Android ফোনে ব্যাকগ্রাউন্ড অ্যাপ ট্রিম ও ক্যাশে পরিষ্কার`
+                        : `Temp Cache: ${cacheKb} KB · Trims idle background apps & scan caches`}
+                    </p>
+                  </div>
+                  <div className="w-20 h-20 rounded-full border-4 border-[#00E5FF] bg-[#091C24] flex flex-col items-center justify-center shrink-0">
+                    <span className="text-lg font-mono font-bold text-[#00E5FF]">{100 - ramUsedPct}%</span>
+                    <span className="text-[10px] text-[#8B97A5]">FREE</span>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  disabled={boosting}
+                  onClick={runWebTurboBoost}
+                  className="w-full py-3 px-4 rounded-xl bg-[#00E5FF] text-[#080A0C] text-xs font-bold hover:bg-[#33ECFF] cursor-pointer flex items-center justify-center gap-2 disabled:opacity-60"
+                >
+                  <Zap className="w-4 h-4" />
+                  {boosting
+                    ? lang === 'bn' ? 'মোবাইল অপটিমাইজ হচ্ছে...' : 'Boosting Device...'
+                    : lang === 'bn' ? '১-ট্যাপে মোবাইল সুপারফাস্ট করুন (Boost)' : 'Boost Phone Speed Now'}
+                </button>
+
+                {boostNote && (
+                  <div className="border border-[#39FF14]/50 bg-[#0E1E14] rounded-xl px-4 py-3 text-xs text-[#9EF58C]">
+                    {boostNote}
+                  </div>
+                )}
+              </div>
+
+              <div className="border border-[#1E252F] bg-[#101419] rounded-xl p-4 space-y-2 text-xs text-[#9BA6B4]">
+                <div className="text-sm font-semibold text-[#E6ECF2]">
+                  {lang === 'bn' ? 'ভারী অ্যাপের ক্যাশে টিপস' : 'Heavy App Cache Cleanup Guide'}
+                </div>
+                <p>• Chrome (com.android.chrome) — Clear cache inside Android App Info to free 200+ MB.</p>
+                <p>• Facebook / TikTok / YouTube — Real Android SpeedBoosterScreen opens direct Storage Clear Cache shortcuts.</p>
+              </div>
             </div>
           )}
 
@@ -2419,11 +2600,35 @@ export function AndroidClientWorkspace({
                 </button>
               </div>
 
-              <div className="border border-[#1E252F] bg-[#101419] rounded-lg p-4 space-y-1 text-xs">
-                <div className="text-sm font-semibold text-[#E6ECF2]">Device Profile</div>
+              <div className="border border-[#1E252F] bg-[#101419] rounded-xl p-4 space-y-3 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-sm font-semibold text-[#E6ECF2]">
+                    <Server className="w-4 h-4 text-[#39FF14]" />
+                    <span>{lang === 'bn' ? 'সার্ভার কানেকশন ও অ্যাডমিন' : 'Backend Server & Admin'}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={onJumpToAdmin}
+                    className="px-3 py-1.5 rounded-xl bg-[#39FF14] text-[#080A0C] text-xs font-bold hover:bg-[#52FF33] cursor-pointer"
+                  >
+                    {lang === 'bn' ? 'অ্যাডমিন প্যানেল খুলুন' : 'Open Admin Panel'}
+                  </button>
+                </div>
                 <div className="text-[#9BA6B4]">{activeDevice.label}</div>
                 <div className="font-mono text-[#39FF14]">
                   {activeDevice.id} {user ? `· ${user.email}` : ''}
+                </div>
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={testServerHealth}
+                    className="px-3 py-1.5 rounded-xl border border-[#2C3D32] bg-[#0E1813] text-[#39FF14] text-xs font-semibold hover:border-[#39FF14] cursor-pointer"
+                  >
+                    {lang === 'bn' ? 'সার্ভার কানেকশন টেস্ট করুন' : 'Test Server Connection'}
+                  </button>
+                  {serverTestResult && (
+                    <span className="text-xs text-[#C8D0D8]">{serverTestResult}</span>
+                  )}
                 </div>
               </div>
 

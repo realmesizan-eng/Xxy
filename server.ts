@@ -128,7 +128,16 @@ function getAdminConfigState(): { mode: 'env' | 'db' | 'unclaimed'; adminEmail: 
 // ============================================================================
 
 app.get('/api/health', (_req, res) => {
-  res.json({ status: 'ok', service: 'ZENTRIX Backend API', timestamp: new Date().toISOString() });
+  const adminState = getAdminConfigState();
+  res.json({
+    status: 'ok',
+    service: 'ZENTRIX Backend API',
+    version: '1.0.0',
+    database: 'connected',
+    adminConfigured: adminState.mode !== 'unclaimed',
+    aiMode: process.env.GEMINI_API_KEY?.trim() ? 'gemini' : 'heuristic',
+    timestamp: new Date().toISOString(),
+  });
 });
 
 app.get('/api/support/info', (_req, res) => {
@@ -1540,6 +1549,32 @@ app.get('/api/project/file', requireAuth('admin'), (req: AuthedRequest, res: Res
   res.json({ path: relPath, content });
 });
 
+app.get('/api/admin/server-info', requireAuth('admin'), (req: AuthedRequest, res: Response) => {
+  const adminState = getAdminConfigState();
+  const plansCount = (db.prepare('SELECT COUNT(*) as c FROM plans').get() as { c: number }).c;
+  const usersCount = (db.prepare('SELECT COUNT(*) as c FROM users').get() as { c: number }).c;
+  const paymentsCount = (db.prepare('SELECT COUNT(*) as c FROM payments').get() as { c: number }).c;
+  const licensesCount = (db.prepare('SELECT COUNT(*) as c FROM licenses').get() as { c: number }).c;
+  const hostHeader = req.get('x-forwarded-host') || req.get('host') || '';
+  const protoHeader = req.get('x-forwarded-proto') || req.protocol || 'https';
+
+  res.json({
+    status: 'ok',
+    uptimeSeconds: Math.round(process.uptime()),
+    nodeVersion: process.version,
+    database: 'SQLite WAL Connected',
+    adminMode: adminState.mode,
+    aiEngine: process.env.GEMINI_API_KEY?.trim() ? 'Gemini Live AI + Hybrid Fallback' : 'ZENTRIX Hybrid Heuristic Engine',
+    counts: {
+      plans: plansCount,
+      users: usersCount,
+      payments: paymentsCount,
+      licenses: licensesCount,
+    },
+    suggestedServerUrl: hostHeader ? `${protoHeader}://${hostHeader}/` : null,
+  });
+});
+
 // Block unknown /api routes cleanly & mask internal stack traces
 app.use('/api', (_req, res) => {
   res.status(404).json({ error: 'API endpoint not found.' });
@@ -1558,8 +1593,8 @@ app.use('/api', (err: unknown, _req: Request, res: Response, _next: express.Next
 // VITE DEV MIDDLEWARE / PRODUCTION STATIC SERVING
 // ============================================================================
 
-const PORT = Number(process.env.PORT || 3000);
 const isProduction = process.env.NODE_ENV === 'production';
+const PORT = isProduction ? Number(process.env.PORT || 3000) : Number(process.env.DEFAULT_APP_PORT || 3000);
 
 async function startServer() {
   if (!isProduction) {

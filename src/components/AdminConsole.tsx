@@ -6,6 +6,7 @@ import {
   KeyRound,
   LogOut,
   RefreshCw,
+  Server,
   ShieldAlert,
   Upload,
 } from 'lucide-react';
@@ -94,22 +95,54 @@ export function AdminConsole({
   const [annBody, setAnnBody] = useState('');
   const [annSeverity, setAnnSeverity] = useState<'INFO' | 'SECURITY' | 'UPDATE'>('UPDATE');
 
-  useEffect(() => {
-    apiRequest<{ configured: boolean; mode: 'unclaimed' | 'configured' }>(
-      '/api/admin/bootstrap-status'
-    )
-      .then((res) => {
-        setBootstrapMode(res.mode);
-      })
-      .catch(() => setBootstrapMode('unclaimed'));
+  // Server health check state
+  const [serverHealth, setServerHealth] = useState<{
+    status: 'checking' | 'online' | 'error';
+    aiMode?: string;
+    detail?: string;
+  }>({ status: 'checking' });
+  const [serverInfo, setServerInfo] = useState<{
+    uptimeSeconds: number;
+    nodeVersion: string;
+    database: string;
+    adminMode: string;
+    aiEngine: string;
+    suggestedServerUrl: string | null;
+  } | null>(null);
+  const [copiedServerUrl, setCopiedServerUrl] = useState(false);
+
+  const checkServerHealth = useCallback(async () => {
+    setServerHealth({ status: 'checking' });
+    try {
+      const [health, boot] = await Promise.all([
+        apiRequest<{ status: string; aiMode?: string; database?: string }>('/api/health'),
+        apiRequest<{ configured: boolean; mode: 'unclaimed' | 'configured' }>('/api/admin/bootstrap-status'),
+      ]);
+      setBootstrapMode(boot.mode);
+      setServerHealth({
+        status: health.status === 'ok' ? 'online' : 'error',
+        aiMode: health.aiMode,
+        detail: `${health.database || 'SQLite'} · AI: ${health.aiMode || 'hybrid'}`,
+      });
+    } catch (err) {
+      setServerHealth({
+        status: 'error',
+        detail: err instanceof Error ? err.message : 'Server unreachable',
+      });
+      setBootstrapMode('unclaimed');
+    }
   }, []);
+
+  useEffect(() => {
+    checkServerHealth();
+  }, [checkServerHealth]);
 
   const loadAllAdminData = useCallback(async () => {
     if (!adminToken) return;
     setBusy(true);
     setError(null);
     try {
-      const [rep, pay, lic, pl, rel, ann, cust, logs] = await Promise.all([
+      const [rep, pay, lic, pl, rel, ann, cust, logs, srvInfo] = await Promise.all([
         apiRequest<AdminReports>('/api/admin/reports', { token: adminToken }),
         apiRequest<{ payments: AdminPayment[] }>('/api/admin/payments', { token: adminToken }),
         apiRequest<{ licenses: LicenseRecord[] }>('/api/admin/licenses', { token: adminToken }),
@@ -118,6 +151,14 @@ export function AdminConsole({
         apiRequest<{ announcements: AnnouncementItem[] }>('/api/announcements'),
         apiRequest<{ customers: AdminCustomer[] }>('/api/admin/customers', { token: adminToken }),
         apiRequest<{ logs: AuditLogEntry[] }>('/api/admin/audit-logs', { token: adminToken }),
+        apiRequest<{
+          uptimeSeconds: number;
+          nodeVersion: string;
+          database: string;
+          adminMode: string;
+          aiEngine: string;
+          suggestedServerUrl: string | null;
+        }>('/api/admin/server-info', { token: adminToken }).catch(() => null),
       ]);
       setReports(rep);
       setPayments(pay.payments);
@@ -127,6 +168,7 @@ export function AdminConsole({
       setAnnouncements(ann.announcements);
       setCustomers(cust.customers);
       setAuditLogs(logs.logs);
+      if (srvInfo) setServerInfo(srvInfo);
 
       const drafts: Record<number, { name: string; priceBdt: string; durationDays: string; description: string }> = {};
       for (const item of pl.plans) {
@@ -342,8 +384,34 @@ export function AdminConsole({
   // Unauthenticated gate (First-run Claim or Sign In)
   if (!adminToken) {
     return (
-      <div className="max-w-lg mx-auto py-10">
-        <div className="border border-[#1E252F] bg-[#0D1116] rounded-xl p-7 space-y-6">
+      <div className="max-w-lg mx-auto py-8">
+        <div className="border border-[#1E252F] bg-[#0D1116] rounded-2xl p-7 space-y-5">
+          {/* Live Server Status Bar */}
+          <div className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl border border-[#1E2A24] bg-[#0A110E] text-xs">
+            <div className="flex items-center gap-2 min-w-0">
+              <Server className={`w-4 h-4 shrink-0 ${serverHealth.status === 'online' ? 'text-[#39FF14]' : serverHealth.status === 'error' ? 'text-red-400' : 'text-amber-300'}`} />
+              <div className="truncate">
+                <span className="font-semibold text-[#E6ECF2]">
+                  {serverHealth.status === 'online'
+                    ? lang === 'bn' ? 'সার্ভার চালু আছে (Online)' : 'Server Online'
+                    : serverHealth.status === 'checking'
+                      ? lang === 'bn' ? 'সার্ভার যাচাই হচ্ছে...' : 'Checking server...'
+                      : lang === 'bn' ? 'সার্ভার সংযোগ পাওয়া যায়নি' : 'Server Unreachable'}
+                </span>
+                {serverHealth.detail && (
+                  <span className="text-[#8B97A5] ml-2">· {serverHealth.detail}</span>
+                )}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={checkServerHealth}
+              className="px-2.5 py-1 rounded-lg border border-[#26332D] text-[#39FF14] hover:bg-[#122119] cursor-pointer shrink-0"
+            >
+              {lang === 'bn' ? 'টেস্ট' : 'Check'}
+            </button>
+          </div>
+
           <div>
             <div className="text-xs font-mono text-[#39FF14]">
               {bootstrapMode === 'unclaimed'
@@ -355,13 +423,17 @@ export function AdminConsole({
             </h1>
             <p className="mt-2 text-sm text-[#8B97A5]">
               {bootstrapMode === 'unclaimed'
-                ? 'No ADMIN_PASSWORD environment variable is set yet. Create your owner credentials below — this one-time claim locks permanently once submitted.'
-                : 'Authenticate to review bKash Transaction IDs, issue single-device license keys, configure plan prices, and upload verified APK releases.'}
+                ? lang === 'bn'
+                  ? 'নতুন ওনার অ্যাডমিন ইমেল এবং শক্তিশালী পাসওয়ার্ড (কমপক্ষে ১০ অক্ষর) তৈরি করুন।'
+                  : 'No ADMIN_PASSWORD environment variable is set yet. Create your owner credentials below — this one-time claim locks permanently once submitted.'
+                : lang === 'bn'
+                  ? 'পেমেন্ট যাচাই, লাইসেন্স কী তৈরি, প্ল্যানের দাম পরিবর্তন ও APK আপডেট দিতে আপনার Owner Email ও Password দিয়ে লগইন করুন।'
+                  : 'Authenticate to review bKash Transaction IDs, issue single-device license keys, configure plan prices, and upload verified APK releases.'}
             </p>
           </div>
 
           {authError && (
-            <div className="border border-red-500/40 bg-red-950/30 px-3.5 py-2.5 rounded-lg text-sm text-red-300">
+            <div className="border border-red-500/40 bg-red-950/30 px-3.5 py-2.5 rounded-xl text-sm text-red-300">
               {authError}
             </div>
           )}
@@ -377,7 +449,7 @@ export function AdminConsole({
                 value={authEmail}
                 onChange={(e) => setAuthEmail(e.target.value)}
                 placeholder="owner@zentrix.sec"
-                className="w-full px-3.5 py-2.5 rounded-lg bg-[#080A0C] border border-[#232C37] text-sm text-[#E6ECF2] placeholder-[#556170] focus:outline-none focus:border-[#39FF14]"
+                className="w-full px-3.5 py-2.5 rounded-xl bg-[#080A0C] border border-[#232C37] text-sm text-[#E6ECF2] placeholder-[#556170] focus:outline-none focus:border-[#39FF14]"
               />
             </div>
 
@@ -392,14 +464,14 @@ export function AdminConsole({
                 value={authPassword}
                 onChange={(e) => setAuthPassword(e.target.value)}
                 placeholder="••••••••••••"
-                className="w-full px-3.5 py-2.5 rounded-lg bg-[#080A0C] border border-[#232C37] text-sm text-[#E6ECF2] placeholder-[#556170] focus:outline-none focus:border-[#39FF14]"
+                className="w-full px-3.5 py-2.5 rounded-xl bg-[#080A0C] border border-[#232C37] text-sm text-[#E6ECF2] placeholder-[#556170] focus:outline-none focus:border-[#39FF14]"
               />
             </div>
 
             <button
               type="submit"
               disabled={authBusy || bootstrapMode === 'loading'}
-              className="w-full py-2.5 px-4 rounded-lg bg-[#39FF14] text-[#080A0C] text-sm font-semibold hover:bg-[#52FF33] transition-colors cursor-pointer disabled:opacity-50"
+              className="w-full py-3 px-4 rounded-xl bg-[#39FF14] text-[#080A0C] text-sm font-bold hover:bg-[#52FF33] transition-colors cursor-pointer disabled:opacity-50"
             >
               {authBusy
                 ? '...'
@@ -409,8 +481,10 @@ export function AdminConsole({
             </button>
           </form>
 
-          <p className="text-xs text-[#6B7785]">
-            Session tokens stay strictly in memory. For production deployments, set <code className="font-mono text-[#9BA6B4]">ADMIN_EMAIL</code> and <code className="font-mono text-[#9BA6B4]">ADMIN_PASSWORD</code> in server secrets.
+          <p className="text-xs text-[#6B7785] leading-relaxed">
+            {lang === 'bn'
+              ? 'পাসওয়ার্ড ভুলে গেলে বা নতুন করে সেট করতে চাইলে প্রজেক্টের Settings → Secrets-এ ADMIN_EMAIL ও ADMIN_PASSWORD সেট করুন।'
+              : 'Session tokens stay strictly in memory. Set ADMIN_EMAIL and ADMIN_PASSWORD in server Settings → Secrets to configure or override owner login.'}
           </p>
         </div>
       </div>
@@ -545,22 +619,65 @@ export function AdminConsole({
       {/* TAB 1: OVERVIEW & REPORTS */}
       {activeTab === 'overview' && (
         <div className="space-y-6">
+          {/* Server Status & Android Connection Card */}
+          <div className="border border-[#233229] bg-[#0D1411] rounded-xl p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <div className="space-y-1">
+              <div className="flex items-center gap-2 text-sm font-semibold text-[#39FF14]">
+                <Server className="w-4 h-4" />
+                <span>
+                  {lang === 'bn'
+                    ? 'ZENTRIX সার্ভার সংযোগ ও ডায়াগনস্টিকস (Server Online)'
+                    : 'ZENTRIX Backend Server Diagnostics (Online)'}
+                </span>
+              </div>
+              <div className="text-xs text-[#C8D0D8]">
+                {serverInfo
+                  ? `${serverInfo.database} · ${serverInfo.aiEngine} · Node ${serverInfo.nodeVersion} · Uptime ${serverInfo.uptimeSeconds}s`
+                  : serverHealth.detail || 'Connected'}
+              </div>
+              <div className="text-[11px] text-[#8B97A5]">
+                {lang === 'bn'
+                  ? 'Android APK থেকে লাইভ সার্ভার যুক্ত করতে আপনার Render/পাবলিক HTTPS URL অ্যাপের Settings -> Server URL-এ দিন।'
+                  : 'Deploy via Render/Docker for a public HTTPS URL and enter it in Android Settings -> Backend Server URL.'}
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={async () => {
+                  const targetUrl = serverInfo?.suggestedServerUrl || window.location.origin + '/';
+                  try {
+                    await navigator.clipboard.writeText(targetUrl);
+                    setCopiedServerUrl(true);
+                    setTimeout(() => setCopiedServerUrl(false), 1800);
+                  } catch {
+                    // ignore
+                  }
+                }}
+                className="px-3.5 py-2 rounded-xl border border-[#2C3E34] bg-[#122019] text-xs font-semibold text-[#E6ECF2] hover:border-[#39FF14] flex items-center gap-1.5 cursor-pointer"
+              >
+                {copiedServerUrl ? <Check className="w-3.5 h-3.5 text-[#39FF14]" /> : <Copy className="w-3.5 h-3.5 text-[#39FF14]" />}
+                {copiedServerUrl ? 'Copied URL' : 'Copy Server URL'}
+              </button>
+            </div>
+          </div>
+
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="border border-[#1E252F] bg-[#0D1116] rounded-lg p-5">
+            <div className="border border-[#1E252F] bg-[#0D1116] rounded-xl p-5">
               <div className="text-xs text-[#8B97A5]">Approved Revenue</div>
               <div className="mt-2 text-2xl font-mono font-semibold tabular-nums text-[#39FF14]">
                 BDT {reports?.approvedRevenueBdt ?? 0}
               </div>
               <div className="mt-1 text-xs text-[#6B7785]">Verified manual bKash payments</div>
             </div>
-            <div className="border border-[#1E252F] bg-[#0D1116] rounded-lg p-5">
+            <div className="border border-[#1E252F] bg-[#0D1116] rounded-xl p-5">
               <div className="text-xs text-[#8B97A5]">Pending Verifications</div>
               <div className="mt-2 text-2xl font-mono font-semibold tabular-nums text-amber-400">
                 {reports?.pendingPaymentsCount ?? 0}
               </div>
               <div className="mt-1 text-xs text-[#6B7785]">Awaiting TrxID review</div>
             </div>
-            <div className="border border-[#1E252F] bg-[#0D1116] rounded-lg p-5">
+            <div className="border border-[#1E252F] bg-[#0D1116] rounded-xl p-5">
               <div className="text-xs text-[#8B97A5]">Active Licenses</div>
               <div className="mt-2 text-2xl font-mono font-semibold tabular-nums text-[#E6ECF2]">
                 {countLicStatus('ACTIVE')}
@@ -569,7 +686,7 @@ export function AdminConsole({
                 Issued {countLicStatus('ISSUED')} · Expired {countLicStatus('EXPIRED')} · Revoked {countLicStatus('REVOKED')}
               </div>
             </div>
-            <div className="border border-[#1E252F] bg-[#0D1116] rounded-lg p-5">
+            <div className="border border-[#1E252F] bg-[#0D1116] rounded-xl p-5">
               <div className="text-xs text-[#8B97A5]">Registered Customers</div>
               <div className="mt-2 text-2xl font-mono font-semibold tabular-nums text-[#E6ECF2]">
                 {reports?.totalCustomers ?? 0}

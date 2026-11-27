@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Code2,
   Menu,
@@ -16,8 +16,21 @@ import type { AppLang } from './i18n';
 
 type WorkspaceSection = 'android-client' | 'owner-admin' | 'source-explorer';
 
+function resolveSectionFromLocation(): WorkspaceSection {
+  if (typeof window === 'undefined') return 'android-client';
+  const path = window.location.pathname.toLowerCase();
+  const hash = window.location.hash.toLowerCase();
+  if (path.startsWith('/admin') || path.startsWith('/owner') || hash.includes('admin')) {
+    return 'owner-admin';
+  }
+  if (path.startsWith('/source') || hash.includes('source')) {
+    return 'source-explorer';
+  }
+  return 'android-client';
+}
+
 export default function App() {
-  const [section, setSection] = useState<WorkspaceSection>('android-client');
+  const [section, setSection] = useState<WorkspaceSection>(() => resolveSectionFromLocation());
   const [lang, setLang] = useState<AppLang>('bn');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
@@ -30,21 +43,44 @@ export default function App() {
 
   const t = UI_TEXT[lang];
 
+  useEffect(() => {
+    const onPopState = () => {
+      const next = resolveSectionFromLocation();
+      if (next === 'source-explorer' && !adminToken) {
+        setSection('owner-admin');
+      } else {
+        setSection(next);
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [adminToken]);
+
+  // If user opened /source without admin token, route to admin login gate cleanly
+  useEffect(() => {
+    if (section === 'source-explorer' && !adminToken) {
+      setSection('owner-admin');
+    }
+  }, [section, adminToken]);
+
   const navItems: Array<{
     id: WorkspaceSection;
     label: string;
+    shortLabel: string;
     detail: string;
     icon: typeof Smartphone;
   }> = [
     {
       id: 'android-client',
       label: t.navAndroid,
+      shortLabel: lang === 'bn' ? 'অ্যাপ' : 'App',
       detail: t.navAndroidDetail,
       icon: Smartphone,
     },
     {
       id: 'owner-admin',
       label: t.navAdmin,
+      shortLabel: lang === 'bn' ? 'অ্যাডমিন প্যানেল' : 'Admin Panel',
       detail: t.navAdminDetail,
       icon: Shield,
     },
@@ -53,6 +89,7 @@ export default function App() {
           {
             id: 'source-explorer' as const,
             label: t.navSource,
+            shortLabel: lang === 'bn' ? 'সোর্স কোড' : 'Source',
             detail: t.navSourceDetail,
             icon: Code2,
           },
@@ -70,6 +107,10 @@ export default function App() {
   const handleSelectSection = (target: WorkspaceSection) => {
     setSection(target);
     setMobileMenuOpen(false);
+    const nextPath = target === 'owner-admin' ? '/admin' : target === 'source-explorer' ? '/source' : '/';
+    if (window.location.pathname !== nextPath) {
+      window.history.replaceState(null, '', nextPath);
+    }
   };
 
   return (
@@ -86,7 +127,7 @@ export default function App() {
           </div>
         </div>
 
-        <nav className="flex-1 p-3 space-y-1">
+        <nav className="flex-1 p-3 space-y-1.5">
           {navItems.map((item) => {
             const Icon = item.icon;
             const active = section === item.id;
@@ -95,9 +136,9 @@ export default function App() {
                 key={item.id}
                 type="button"
                 onClick={() => handleSelectSection(item.id)}
-                className={`w-full text-left px-3.5 py-3 rounded-lg transition-colors flex items-start gap-3 cursor-pointer ${
+                className={`w-full text-left px-3.5 py-3 rounded-xl transition-all flex items-start gap-3 cursor-pointer ${
                   active
-                    ? 'bg-[#141A22] text-[#E6ECF2] border border-[#242E3B]'
+                    ? 'bg-[#141E22] text-[#E6ECF2] border border-[#39FF14]/40'
                     : 'text-[#8B97A5] hover:bg-[#10141A] hover:text-[#E6ECF2] border border-transparent'
                 }`}
               >
@@ -117,11 +158,11 @@ export default function App() {
 
         <div className="px-4 py-3 border-t border-[#1A2029] space-y-2">
           <div className="text-[11px] text-[#7E8B99]">{t.languageLabel}</div>
-          <div className="flex items-center gap-1 p-1 bg-[#101419] border border-[#1E252F] rounded-lg">
+          <div className="flex items-center gap-1 p-1 bg-[#101419] border border-[#1E252F] rounded-xl">
             <button
               type="button"
               onClick={() => setLang('bn')}
-              className={`flex-1 py-1 text-xs font-medium rounded-md cursor-pointer ${
+              className={`flex-1 py-1.5 text-xs font-semibold rounded-lg cursor-pointer ${
                 lang === 'bn' ? 'bg-[#1D2530] text-[#39FF14]' : 'text-[#8B97A5] hover:text-[#E6ECF2]'
               }`}
             >
@@ -130,7 +171,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => setLang('en')}
-              className={`flex-1 py-1 text-xs font-medium rounded-md cursor-pointer ${
+              className={`flex-1 py-1.5 text-xs font-semibold rounded-lg cursor-pointer ${
                 lang === 'en' ? 'bg-[#1D2530] text-[#39FF14]' : 'text-[#8B97A5] hover:text-[#E6ECF2]'
               }`}
             >
@@ -165,7 +206,7 @@ export default function App() {
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <nav className="p-3 space-y-1 flex-1">
+            <nav className="p-3 space-y-1.5 flex-1">
               {navItems.map((item) => {
                 const Icon = item.icon;
                 const active = section === item.id;
@@ -174,8 +215,8 @@ export default function App() {
                     key={item.id}
                     type="button"
                     onClick={() => handleSelectSection(item.id)}
-                    className={`w-full text-left px-3.5 py-3 rounded-lg flex items-center gap-3 cursor-pointer ${
-                      active ? 'bg-[#141A22] text-[#39FF14]' : 'text-[#9BA6B4]'
+                    className={`w-full text-left px-3.5 py-3 rounded-xl flex items-center gap-3 cursor-pointer ${
+                      active ? 'bg-[#141E22] text-[#39FF14] border border-[#39FF14]/40' : 'text-[#9BA6B4]'
                     }`}
                   >
                     <Icon className="w-4 h-4 shrink-0" />
@@ -185,11 +226,11 @@ export default function App() {
               })}
             </nav>
             <div className="p-4 border-t border-[#1A2029]">
-              <div className="flex items-center gap-1 p-1 bg-[#101419] border border-[#1E252F] rounded-lg">
+              <div className="flex items-center gap-1 p-1 bg-[#101419] border border-[#1E252F] rounded-xl">
                 <button
                   type="button"
                   onClick={() => setLang('bn')}
-                  className={`flex-1 py-1.5 text-xs font-medium rounded-md cursor-pointer ${
+                  className={`flex-1 py-1.5 text-xs font-medium rounded-lg cursor-pointer ${
                     lang === 'bn' ? 'bg-[#1D2530] text-[#39FF14]' : 'text-[#8B97A5]'
                   }`}
                 >
@@ -198,7 +239,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setLang('en')}
-                  className={`flex-1 py-1.5 text-xs font-medium rounded-md cursor-pointer ${
+                  className={`flex-1 py-1.5 text-xs font-medium rounded-lg cursor-pointer ${
                     lang === 'en' ? 'bg-[#1D2530] text-[#39FF14]' : 'text-[#8B97A5]'
                   }`}
                 >
@@ -217,8 +258,8 @@ export default function App() {
 
       {/* Main Content Area */}
       <div className="flex-1 min-w-0 flex flex-col">
-        {/* Clean SaaS Top Bar: Breadcrumb left + single primary action right */}
-        <header className="h-14 px-5 lg:px-8 border-b border-[#1A2029] bg-[#0B0E12] flex items-center justify-between gap-4 shrink-0">
+        {/* Top Bar with always-accessible Admin Panel switcher */}
+        <header className="px-4 lg:px-8 py-2.5 border-b border-[#1A2029] bg-[#0B0E12] flex flex-wrap items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
@@ -235,24 +276,49 @@ export default function App() {
             </div>
           </div>
 
-          <a
-            href="https://wa.me/8801747570144"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="px-3.5 py-1.5 rounded-lg bg-[#39FF14] text-[#080A0C] text-xs font-semibold hover:bg-[#52FF33] transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0"
-          >
-            <MessageCircle className="w-3.5 h-3.5" />
-            {t.whatsappSupport}
-          </a>
+          <div className="flex items-center gap-2 flex-wrap">
+            {/* Always-visible workspace switcher across mobile & desktop */}
+            <div className="flex items-center gap-1 p-1 bg-[#101419] border border-[#1E252F] rounded-xl">
+              {navItems.map((item) => {
+                const Icon = item.icon;
+                const active = section === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => handleSelectSection(item.id)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
+                      active
+                        ? 'bg-[#39FF14] text-[#080A0C]'
+                        : 'text-[#9BA6B4] hover:text-[#E6ECF2]'
+                    }`}
+                  >
+                    <Icon className="w-3.5 h-3.5 shrink-0" />
+                    <span>{item.shortLabel}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <a
+              href="https://wa.me/8801747570144"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="px-3.5 py-2 rounded-xl border border-[#2A3B30] bg-[#101A13] text-[#39FF14] text-xs font-semibold hover:bg-[#15241A] transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0"
+            >
+              <MessageCircle className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">{t.whatsappSupport}</span>
+            </a>
+          </div>
         </header>
 
-        <main className="flex-1 p-5 lg:p-8 max-w-[1440px] w-full mx-auto">
+        <main className="flex-1 p-4 sm:p-5 lg:p-8 max-w-[1440px] w-full mx-auto">
           {section === 'android-client' && (
             <AndroidClientWorkspace
               lang={lang}
               handedOffKey={handedOffKey}
               onClearHandedOffKey={() => setHandedOffKey(null)}
-              onJumpToAdmin={() => setSection('owner-admin')}
+              onJumpToAdmin={() => handleSelectSection('owner-admin')}
             />
           )}
 
@@ -268,11 +334,11 @@ export default function App() {
               onAdminLogout={() => {
                 setAdminToken(null);
                 setAdminEmail(null);
-                setSection('android-client');
+                handleSelectSection('android-client');
               }}
               onHandoffLicenseKey={(key) => {
                 setHandedOffKey(key);
-                setSection('android-client');
+                handleSelectSection('android-client');
               }}
             />
           )}

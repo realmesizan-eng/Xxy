@@ -1,10 +1,15 @@
 package com.zentrix.security
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -15,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -22,7 +28,10 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.zentrix.security.data.repository.ZentrixRepository
 import com.zentrix.security.domain.ApkUpdater
+import com.zentrix.security.domain.PerformanceOptimizer
 import com.zentrix.security.domain.SecurityAnalyzer
+import com.zentrix.security.service.ZentrixProtectionService
+import com.zentrix.security.ui.components.ZentrixBottomBar
 import com.zentrix.security.ui.screens.*
 import com.zentrix.security.ui.theme.*
 import kotlinx.coroutines.delay
@@ -31,6 +40,7 @@ object ZentrixRoutes {
     const val SPLASH = "splash"
     const val HOME = "home"
     const val SCANNER = "scanner"
+    const val BOOSTER = "booster"
     const val AI_SHIELD = "ai_shield"
     const val MOBILE_TOOLS = "mobile_tools"
     const val BANKING = "banking"
@@ -54,6 +64,7 @@ class MainActivity : ComponentActivity() {
         val repository = ZentrixRepository(applicationContext)
         val analyzer = SecurityAnalyzer(applicationContext)
         val updater = ApkUpdater(applicationContext, repository)
+        val optimizer = PerformanceOptimizer(applicationContext)
 
         setContent {
             ZentrixTheme {
@@ -65,6 +76,7 @@ class MainActivity : ComponentActivity() {
                         repository = repository,
                         analyzer = analyzer,
                         updater = updater,
+                        optimizer = optimizer,
                         incomingSharedFileUri = incomingSharedFileUri,
                         onConsumeSharedFileUri = { incomingSharedFileUri = null },
                         incomingSharedText = incomingSharedText,
@@ -84,7 +96,7 @@ class MainActivity : ComponentActivity() {
     @Suppress("DEPRECATION")
     private fun handleIncomingShareIntent(intent: Intent?) {
         if (intent?.action != Intent.ACTION_SEND) return
-        val streamUri = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+        val streamUri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
         } else {
             intent.getParcelableExtra(Intent.EXTRA_STREAM)
@@ -105,6 +117,7 @@ fun ZentrixAppNavHost(
     repository: ZentrixRepository,
     analyzer: SecurityAnalyzer,
     updater: ApkUpdater,
+    optimizer: PerformanceOptimizer,
     incomingSharedFileUri: Uri? = null,
     onConsumeSharedFileUri: () -> Unit = {},
     incomingSharedText: String? = null,
@@ -121,9 +134,46 @@ fun ZentrixAppNavHost(
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route
 
+    val notifPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted && repository.isProtectionEnabled()) {
+            runCatching { ZentrixProtectionService.start(context) }
+        }
+    }
+
     val openWhatsApp: () -> Unit = {
         val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/8801747570144"))
         context.startActivity(intent)
+    }
+
+    val syncNotificationShield: (Boolean) -> Unit = { enabled ->
+        repository.setProtectionEnabled(enabled)
+        if (enabled) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+            ) {
+                notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            } else {
+                runCatching { ZentrixProtectionService.start(context) }
+            }
+        } else {
+            runCatching { ZentrixProtectionService.stop(context) }
+        }
+    }
+
+    // Start notification protection service on launch if enabled & permission granted
+    LaunchedEffect(Unit) {
+        ZentrixProtectionService.ensureNotificationChannels(context)
+        if (repository.isProtectionEnabled()) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+            ) {
+                notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            } else {
+                runCatching { ZentrixProtectionService.start(context) }
+            }
+        }
     }
 
     // 5-Minute (300s) free evaluation countdown & server license sync
@@ -164,127 +214,156 @@ fun ZentrixAppNavHost(
         }
     }
 
-    NavHost(navController = navController, startDestination = ZentrixRoutes.SPLASH) {
-        composable(ZentrixRoutes.SPLASH) {
-            SplashScreen {
-                if (incomingSharedFileUri != null) {
-                    navController.navigate(ZentrixRoutes.MOBILE_TOOLS) {
-                        popUpTo(ZentrixRoutes.SPLASH) { inclusive = true }
-                    }
-                } else if (!incomingSharedText.isNullOrBlank()) {
-                    navController.navigate(ZentrixRoutes.AI_SHIELD) {
-                        popUpTo(ZentrixRoutes.SPLASH) { inclusive = true }
-                    }
-                } else {
-                    navController.navigate(ZentrixRoutes.HOME) {
-                        popUpTo(ZentrixRoutes.SPLASH) { inclusive = true }
+    val mainTabs = setOf(
+        ZentrixRoutes.HOME,
+        ZentrixRoutes.SCANNER,
+        ZentrixRoutes.BOOSTER,
+        ZentrixRoutes.AI_SHIELD,
+        ZentrixRoutes.MOBILE_TOOLS
+    )
+
+    val guardedNavigate: (String) -> Unit = { route ->
+        if (!licenseActive && trialRemainingSec <= 0L && route !in exemptFromModal) {
+            showUpgradeModal = true
+        } else {
+            navController.navigate(route) {
+                launchSingleTop = true
+            }
+        }
+    }
+
+    Scaffold(
+        containerColor = ZentrixBlack,
+        bottomBar = {
+            if (currentRoute in mainTabs) {
+                ZentrixBottomBar(
+                    currentRoute = currentRoute,
+                    onNavigate = guardedNavigate
+                )
+            }
+        }
+    ) { innerPadding ->
+        NavHost(
+            navController = navController,
+            startDestination = ZentrixRoutes.SPLASH,
+            modifier = Modifier.padding(innerPadding)
+        ) {
+            composable(ZentrixRoutes.SPLASH) {
+                SplashScreen {
+                    if (incomingSharedFileUri != null) {
+                        navController.navigate(ZentrixRoutes.MOBILE_TOOLS) {
+                            popUpTo(ZentrixRoutes.SPLASH) { inclusive = true }
+                        }
+                    } else if (!incomingSharedText.isNullOrBlank()) {
+                        navController.navigate(ZentrixRoutes.AI_SHIELD) {
+                            popUpTo(ZentrixRoutes.SPLASH) { inclusive = true }
+                        }
+                    } else {
+                        navController.navigate(ZentrixRoutes.HOME) {
+                            popUpTo(ZentrixRoutes.SPLASH) { inclusive = true }
+                        }
                     }
                 }
             }
-        }
-        composable(ZentrixRoutes.HOME) {
-            HomeScreen(
-                repository = repository,
-                analyzer = analyzer,
-                trialRemainingSec = trialRemainingSec,
-                isLicenseActive = licenseActive,
-                onPromptUpgrade = { showUpgradeModal = true },
-                onNavigate = { route ->
-                    if (!licenseActive && trialRemainingSec <= 0L && route !in setOf(
-                            ZentrixRoutes.SUBSCRIPTION,
-                            ZentrixRoutes.PAYMENT,
-                            ZentrixRoutes.LICENSE,
-                            ZentrixRoutes.SUPPORT,
-                            ZentrixRoutes.SETTINGS
-                        )
-                    ) {
-                        showUpgradeModal = true
-                    } else {
-                        navController.navigate(route)
-                    }
-                },
-                onOpenWhatsApp = openWhatsApp
-            )
-        }
-        composable(ZentrixRoutes.SCANNER) {
-            ScannerScreen(
-                analyzer = analyzer,
-                repository = repository,
-                onBack = { navController.popBackStack() }
-            )
-        }
-        composable(ZentrixRoutes.AI_SHIELD) {
-            AiShieldScreen(
-                analyzer = analyzer,
-                repository = repository,
-                initialSharedText = incomingSharedText,
-                onConsumeSharedText = onConsumeSharedText,
-                onBack = { navController.popBackStack() }
-            )
-        }
-        composable(ZentrixRoutes.MOBILE_TOOLS) {
-            MobileToolsScreen(
-                analyzer = analyzer,
-                repository = repository,
-                initialSharedFileUri = incomingSharedFileUri,
-                onConsumeSharedFileUri = onConsumeSharedFileUri,
-                onBack = { navController.popBackStack() }
-            )
-        }
-        composable(ZentrixRoutes.BANKING) {
-            BankingScreen(analyzer = analyzer, onBack = { navController.popBackStack() })
-        }
-        composable(ZentrixRoutes.PHISHING) {
-            PhishingScreen(repository = repository, onBack = { navController.popBackStack() })
-        }
-        composable(ZentrixRoutes.SECURITY) {
-            SecurityScreen(
-                analyzer = analyzer,
-                repository = repository,
-                onBack = { navController.popBackStack() }
-            )
-        }
-        composable(ZentrixRoutes.SUBSCRIPTION) {
-            SubscriptionScreen(
-                repository = repository,
-                onSelectPlan = { planId ->
-                    selectedPlanId = planId
-                    navController.navigate(ZentrixRoutes.PAYMENT)
-                },
-                onBack = { navController.popBackStack() }
-            )
-        }
-        composable(ZentrixRoutes.PAYMENT) {
-            PaymentScreen(
-                repository = repository,
-                selectedPlanId = selectedPlanId,
-                onGoToLicense = { navController.navigate(ZentrixRoutes.LICENSE) },
-                onBack = { navController.popBackStack() }
-            )
-        }
-        composable(ZentrixRoutes.LICENSE) {
-            LicenseScreen(repository = repository, onBack = { navController.popBackStack() })
-        }
-        composable(ZentrixRoutes.UPDATE) {
-            UpdateScreen(
-                repository = repository,
-                updater = updater,
-                onBack = { navController.popBackStack() }
-            )
-        }
-        composable(ZentrixRoutes.SUPPORT) {
-            SupportScreen(
-                repository = repository,
-                onOpenWhatsApp = openWhatsApp,
-                onBack = { navController.popBackStack() }
-            )
-        }
-        composable(ZentrixRoutes.SETTINGS) {
-            SettingsScreen(
-                repository = repository,
-                onOpenWhatsApp = openWhatsApp,
-                onBack = { navController.popBackStack() }
-            )
+            composable(ZentrixRoutes.HOME) {
+                HomeScreen(
+                    repository = repository,
+                    analyzer = analyzer,
+                    trialRemainingSec = trialRemainingSec,
+                    isLicenseActive = licenseActive,
+                    onToggleProtection = syncNotificationShield,
+                    onPromptUpgrade = { showUpgradeModal = true },
+                    onNavigate = guardedNavigate,
+                    onOpenWhatsApp = openWhatsApp
+                )
+            }
+            composable(ZentrixRoutes.SCANNER) {
+                ScannerScreen(
+                    analyzer = analyzer,
+                    repository = repository,
+                    onBack = { navController.popBackStack() }
+                )
+            }
+            composable(ZentrixRoutes.BOOSTER) {
+                SpeedBoosterScreen(
+                    optimizer = optimizer,
+                    onBack = { navController.popBackStack() }
+                )
+            }
+            composable(ZentrixRoutes.AI_SHIELD) {
+                AiShieldScreen(
+                    analyzer = analyzer,
+                    repository = repository,
+                    initialSharedText = incomingSharedText,
+                    onConsumeSharedText = onConsumeSharedText,
+                    onBack = { navController.popBackStack() }
+                )
+            }
+            composable(ZentrixRoutes.MOBILE_TOOLS) {
+                MobileToolsScreen(
+                    analyzer = analyzer,
+                    repository = repository,
+                    initialSharedFileUri = incomingSharedFileUri,
+                    onConsumeSharedFileUri = onConsumeSharedFileUri,
+                    onBack = { navController.popBackStack() }
+                )
+            }
+            composable(ZentrixRoutes.BANKING) {
+                BankingScreen(analyzer = analyzer, onBack = { navController.popBackStack() })
+            }
+            composable(ZentrixRoutes.PHISHING) {
+                PhishingScreen(repository = repository, onBack = { navController.popBackStack() })
+            }
+            composable(ZentrixRoutes.SECURITY) {
+                SecurityScreen(
+                    analyzer = analyzer,
+                    repository = repository,
+                    onBack = { navController.popBackStack() }
+                )
+            }
+            composable(ZentrixRoutes.SUBSCRIPTION) {
+                SubscriptionScreen(
+                    repository = repository,
+                    onSelectPlan = { planId ->
+                        selectedPlanId = planId
+                        navController.navigate(ZentrixRoutes.PAYMENT)
+                    },
+                    onBack = { navController.popBackStack() }
+                )
+            }
+            composable(ZentrixRoutes.PAYMENT) {
+                PaymentScreen(
+                    repository = repository,
+                    selectedPlanId = selectedPlanId,
+                    onGoToLicense = { navController.navigate(ZentrixRoutes.LICENSE) },
+                    onBack = { navController.popBackStack() }
+                )
+            }
+            composable(ZentrixRoutes.LICENSE) {
+                LicenseScreen(repository = repository, onBack = { navController.popBackStack() })
+            }
+            composable(ZentrixRoutes.UPDATE) {
+                UpdateScreen(
+                    repository = repository,
+                    updater = updater,
+                    onBack = { navController.popBackStack() }
+                )
+            }
+            composable(ZentrixRoutes.SUPPORT) {
+                SupportScreen(
+                    repository = repository,
+                    onOpenWhatsApp = openWhatsApp,
+                    onBack = { navController.popBackStack() }
+                )
+            }
+            composable(ZentrixRoutes.SETTINGS) {
+                SettingsScreen(
+                    repository = repository,
+                    onToggleProtection = syncNotificationShield,
+                    onOpenWhatsApp = openWhatsApp,
+                    onBack = { navController.popBackStack() }
+                )
+            }
         }
     }
 

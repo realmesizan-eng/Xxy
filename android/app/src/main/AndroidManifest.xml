@@ -6,6 +6,14 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
+    <!-- Real-time persistent notification shield & Chrome/download malware alerts -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+
+    <!-- Safe background idle process trimming for Turbo Speed Booster -->
+    <uses-permission android:name="android.permission.KILL_BACKGROUND_PROCESSES" />
+
     <!--
         Android 11+ Package Visibility:
         ZENTRIX intentionally avoids REQUEST_INSTALL_PACKAGES, READ_SMS, READ_CONTACTS,
@@ -57,6 +65,27 @@
                 <data android:mimeType="*/*" />
             </intent-filter>
         </activity>
+
+        <!-- Persistent Notification & Real-Time Downloads Guard Service -->
+        <service
+            android:name=".service.ZentrixProtectionService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="real_time_security_shield" />
+        </service>
+
+        <!-- Real-Time Package Installer Threat Monitor -->
+        <receiver
+            android:name=".service.ThreatPackageReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.PACKAGE_ADDED" />
+                <action android:name="android.intent.action.PACKAGE_REPLACED" />
+                <data android:scheme="package" />
+            </intent-filter>
+        </receiver>
 
         <!-- FileProvider for safe user-initiated app sharing -->
         <provider
