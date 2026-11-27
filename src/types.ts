@@ -78,6 +78,16 @@ export interface UrlCheckResponse {
   limitationsNotice: string;
 }
 
+export interface AiThreatAnalysis {
+  verdict: 'SAFE' | 'CAUTION' | 'SUSPICIOUS' | 'HIGH_RISK';
+  riskScore: number;
+  summary: string;
+  banglaSummary: string;
+  indicators: string[];
+  recommendedActions: string[];
+  model: string;
+}
+
 export interface ApkRelease {
   id: number;
   version_code: number;

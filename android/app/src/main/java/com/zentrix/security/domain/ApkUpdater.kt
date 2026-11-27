@@ -109,6 +109,20 @@ class ApkUpdater(
         }
     }
 
+    fun openVerifiedUpdateInBrowser(downloadUrl: String) {
+        val base = repository.getServerBaseUrl().trimEnd('/')
+        val fullUrl = if (downloadUrl.startsWith("http://") || downloadUrl.startsWith("https://")) {
+            downloadUrl
+        } else {
+            val suffix = if (downloadUrl.startsWith("/")) downloadUrl else "/$downloadUrl"
+            "$base$suffix"
+        }
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(fullUrl)).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(intent)
+    }
+
     fun launchSystemInstaller(apkFile: File) {
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", apkFile)
         val intent = Intent(Intent.ACTION_VIEW).apply {

@@ -2,18 +2,15 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- Required for HTTPS communication with ZENTRIX licensing, phishing, and update APIs -->
+    <!-- Required for HTTPS communication with ZENTRIX licensing, phishing, AI, and update APIs -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
-    <!-- Required strictly when user explicitly initiates a verified APK update from Update Center -->
-    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
-
     <!--
         Android 11+ Package Visibility:
-        Declaring specific queries allows checking official banking packages & browser apps
-        without broad unnecessary permissions. For full installed-app auditing on direct-APK builds,
-        QUERY_ALL_PACKAGES requires clear Google Play security-app declaration if published on Play.
+        ZENTRIX intentionally avoids REQUEST_INSTALL_PACKAGES, READ_SMS, READ_CONTACTS,
+        CAMERA, RECORD_AUDIO, and ACCESS_FINE_LOCATION so shared builds do not trigger
+        dropper or intrusive-privacy warnings across Android OEM security scanners.
     -->
     <uses-permission
         android:name="android.permission.QUERY_ALL_PACKAGES"
@@ -30,28 +27,38 @@
         </intent>
     </queries>
 
-    <!-- NOTE: ZENTRIX intentionally does NOT request READ_SMS, RECEIVE_SMS, READ_CONTACTS,
-         CAMERA, RECORD_AUDIO, or ACCESS_FINE_LOCATION to comply with Android & Google Play privacy policies. -->
-
     <application
         android:allowBackup="false"
-        android:icon="@android:drawable/ic_lock_lock"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
         android:label="ZENTRIX"
+        android:networkSecurityConfig="@xml/network_security_config"
         android:supportsRtl="true"
-        android:usesCleartextTraffic="false"
         android:theme="@android:style/Theme.Material.NoActionBar">
 
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:launchMode="singleTop"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- Share suspicious links, SMS text, or files directly into ZENTRIX to scan -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
         </activity>
 
-        <!-- FileProvider for verified APK update handoff to Android system PackageInstaller -->
+        <!-- FileProvider for safe user-initiated app sharing -->
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

@@ -15,9 +15,10 @@ android {
         versionCode = 1
         versionName = "1.0.0"
 
-        // Configure your production HTTPS ZENTRIX backend URL in local.properties or CI env
+        // Default production HTTPS ZENTRIX backend URL (override via ZENTRIX_API_BASE_URL)
         val apiBaseUrl = (project.findProperty("ZENTRIX_API_BASE_URL") as String?)
-            ?: "https://api.zentrix-security.example/"
+            ?: System.getenv("ZENTRIX_API_BASE_URL")
+            ?: "https://ais-pre-3kxol3jzne5dfjmijvlceb-469009705144.asia-east1.run.app/"
         buildConfigField("String", "ZENTRIX_API_BASE_URL", "\"$apiBaseUrl\"")
 
         // Expected SHA-256 fingerprint of your release signing certificate for APK update verification
@@ -27,10 +28,32 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    signingConfigs {
+        create("release") {
+            val ksPath = (project.findProperty("ZENTRIX_KEYSTORE_PATH") as String?)
+                ?: System.getenv("ZENTRIX_KEYSTORE_PATH")
+            if (!ksPath.isNullOrBlank() && file(ksPath).exists()) {
+                storeFile = file(ksPath)
+                storePassword = (project.findProperty("ZENTRIX_KEYSTORE_PASSWORD") as String?)
+                    ?: System.getenv("ZENTRIX_KEYSTORE_PASSWORD")
+                keyAlias = (project.findProperty("ZENTRIX_KEY_ALIAS") as String?)
+                    ?: System.getenv("ZENTRIX_KEY_ALIAS")
+                keyPassword = (project.findProperty("ZENTRIX_KEY_PASSWORD") as String?)
+                    ?: System.getenv("ZENTRIX_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
+            isDebuggable = false
+            val relKsPath = (project.findProperty("ZENTRIX_KEYSTORE_PATH") as String?)
+                ?: System.getenv("ZENTRIX_KEYSTORE_PATH")
+            if (!relKsPath.isNullOrBlank() && file(relKsPath).exists()) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -39,7 +62,8 @@ android {
         debug {
             isMinifyEnabled = false
             val debugApiUrl = (project.findProperty("ZENTRIX_DEBUG_API_BASE_URL") as String?)
-                ?: "http://10.0.2.2:3000/"
+                ?: System.getenv("ZENTRIX_DEBUG_API_BASE_URL")
+                ?: "https://ais-pre-3kxol3jzne5dfjmijvlceb-469009705144.asia-east1.run.app/"
             buildConfigField("String", "ZENTRIX_API_BASE_URL", "\"$debugApiUrl\"")
         }
     }

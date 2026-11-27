@@ -1,4 +1,4 @@
-name: Build ZENTRIX Debug APK
+name: Build ZENTRIX Signed Release & Debug APKs
 
 on:
   workflow_dispatch:
@@ -13,7 +13,7 @@ permissions:
   contents: write
 
 jobs:
-  build-debug-apk:
+  build-apks:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -30,16 +30,60 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Build Real Debug APK
-        working-directory: android
-        run: gradle assembleDebug --stacktrace
-
-      - name: Verify Non-Empty APK & Compute SHA-256
+      - name: Prepare Release Signing Keystore
+        id: keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ZENTRIX_KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.ZENTRIX_KEYSTORE_PASSWORD }}
+          KEY_ALIAS_SECRET: ${{ secrets.ZENTRIX_KEY_ALIAS }}
+          KEY_PASS_SECRET: ${{ secrets.ZENTRIX_KEY_PASSWORD }}
         run: |
-          APK_PATH="android/app/build/outputs/apk/debug/app-debug.apk"
-          test -s "$APK_PATH"
-          ls -lh "$APK_PATH"
-          sha256sum "$APK_PATH"
+          mkdir -p "$RUNNER_TEMP/keystore"
+          KS_PATH="$RUNNER_TEMP/keystore/zentrix-release.jks"
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$KS_PATH"
+            echo "ZENTRIX_KEYSTORE_PATH=$KS_PATH" >> "$GITHUB_ENV"
+            echo "ZENTRIX_KEYSTORE_PASSWORD=$KS_PASS" >> "$GITHUB_ENV"
+            echo "ZENTRIX_KEY_ALIAS=${KEY_ALIAS_SECRET:-zentrix}" >> "$GITHUB_ENV"
+            echo "ZENTRIX_KEY_PASSWORD=${KEY_PASS_SECRET:-$KS_PASS}" >> "$GITHUB_ENV"
+          else
+            # Generate a proper v2/v3 release signing keystore for CI release builds (debuggable=false)
+            RAND_PASS="$(openssl rand -hex 16)"
+            keytool -genkeypair -v \
+              -keystore "$KS_PATH" \
+              -storetype PKCS12 \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -alias zentrix-release \
+              -storepass "$RAND_PASS" \
+              -keypass "$RAND_PASS" \
+              -dname "CN=ZENTRIX Security, O=ZENTRIX, L=Dhaka, C=BD"
+            echo "::add-mask::$RAND_PASS"
+            echo "ZENTRIX_KEYSTORE_PATH=$KS_PATH" >> "$GITHUB_ENV"
+            echo "ZENTRIX_KEYSTORE_PASSWORD=$RAND_PASS" >> "$GITHUB_ENV"
+            echo "ZENTRIX_KEY_ALIAS=zentrix-release" >> "$GITHUB_ENV"
+            echo "ZENTRIX_KEY_PASSWORD=$RAND_PASS" >> "$GITHUB_ENV"
+          fi
+
+      - name: Build Signed Release & Debug APKs
+        working-directory: android
+        run: gradle assembleRelease assembleDebug --stacktrace
+
+      - name: Verify Non-Empty APKs & Compute SHA-256
+        run: |
+          REL_APK="android/app/build/outputs/apk/release/app-release.apk"
+          DBG_APK="android/app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$REL_APK"
+          test -s "$DBG_APK"
+          cp "$REL_APK" "$RUNNER_TEMP/zentrix-release-signed.apk"
+          ls -lh "$REL_APK" "$DBG_APK"
+          sha256sum "$REL_APK" "$DBG_APK"
+
+      - name: Upload Signed Release APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: zentrix-release-signed-apk
+          path: ${{ runner.temp }}/zentrix-release-signed.apk
+          if-no-files-found: error
 
       - name: Upload Debug APK Artifact
         uses: actions/upload-artifact@v4
@@ -48,15 +92,16 @@ jobs:
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
 
-      - name: Attach Debug APK to GitHub Release (on v* tag)
+      - name: Attach Signed Release & Debug APKs to GitHub Release (on v* tag)
         if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="${GITHUB_REF#refs/tags/}"
-          APK_PATH="android/app/build/outputs/apk/debug/app-debug.apk"
+          REL_APK="$RUNNER_TEMP/zentrix-release-signed.apk"
+          DBG_APK="android/app/build/outputs/apk/debug/app-debug.apk"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$APK_PATH" --clobber
+            gh release upload "$TAG" "$REL_APK" "$DBG_APK" --clobber
           else
-            gh release create "$TAG" "$APK_PATH" --title "ZENTRIX $TAG" --generate-notes
+            gh release create "$TAG" "$REL_APK" "$DBG_APK" --title "ZENTRIX $TAG" --generate-notes
           fi

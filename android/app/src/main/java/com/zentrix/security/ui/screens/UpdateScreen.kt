@@ -87,30 +87,20 @@ fun UpdateScreen(
                     if (updateInfo?.updateAvailable == true) {
                         Button(
                             onClick = {
-                                if (!updater.canInstallPackages()) {
-                                    context.startActivity(updater.createInstallPermissionIntent())
-                                    statusText = "Grant 'Install unknown apps' permission in Android Settings, then tap Download again."
-                                    return@Button
-                                }
                                 busy = true
-                                statusText = "Downloading APK and verifying SHA-256 & signature..."
-                                scope.launch {
-                                    updater.downloadAndVerifyApk(release)
-                                        .onSuccess { apkFile ->
-                                            statusText = "Checksum & signature verified. Launching Android installer..."
-                                            updater.launchSystemInstaller(apkFile)
-                                        }
-                                        .onFailure {
-                                            statusText = it.message ?: "Verification failed"
-                                        }
-                                    busy = false
+                                statusText = "Opening verified ZENTRIX release in your trusted system browser..."
+                                runCatching {
+                                    updater.openVerifiedUpdateInBrowser(release.downloadUrl)
+                                }.onFailure { ex ->
+                                    statusText = ex.message ?: "Unable to open update URL"
                                 }
+                                busy = false
                             },
                             enabled = !busy,
                             modifier = Modifier.fillMaxWidth(),
                             colors = ButtonDefaults.buttonColors(containerColor = ZentrixNeonGreen, contentColor = ZentrixBlack)
                         ) {
-                            Text(if (busy) "Verifying..." else "Download & Verify APK")
+                            Text(if (busy) "Opening..." else "Download Verified APK Update")
                         }
                     }
                 }

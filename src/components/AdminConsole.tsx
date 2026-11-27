@@ -43,8 +43,7 @@ export function AdminConsole({
   onHandoffLicenseKey,
 }: AdminConsoleProps) {
   const t = UI_TEXT[lang];
-  const [bootstrapMode, setBootstrapMode] = useState<'loading' | 'unclaimed' | 'db' | 'env'>('loading');
-  const [emailHint, setEmailHint] = useState<string>('');
+  const [bootstrapMode, setBootstrapMode] = useState<'loading' | 'unclaimed' | 'configured'>('loading');
   const [authEmail, setAuthEmail] = useState('');
   const [authPassword, setAuthPassword] = useState('');
   const [authError, setAuthError] = useState<string | null>(null);
@@ -96,15 +95,11 @@ export function AdminConsole({
   const [annSeverity, setAnnSeverity] = useState<'INFO' | 'SECURITY' | 'UPDATE'>('UPDATE');
 
   useEffect(() => {
-    apiRequest<{ configured: boolean; mode: 'env' | 'db' | 'unclaimed'; adminEmailHint?: string }>(
+    apiRequest<{ configured: boolean; mode: 'unclaimed' | 'configured' }>(
       '/api/admin/bootstrap-status'
     )
       .then((res) => {
         setBootstrapMode(res.mode);
-        if (res.adminEmailHint) {
-          setEmailHint(res.adminEmailHint);
-          setAuthEmail(res.adminEmailHint);
-        }
       })
       .catch(() => setBootstrapMode('unclaimed'));
   }, []);
@@ -170,7 +165,7 @@ export function AdminConsole({
         body: { email: authEmail, password: authPassword },
       });
       setAuthPassword('');
-      setBootstrapMode('db');
+      setBootstrapMode('configured');
       onAdminAuthenticated(resp.token, resp.admin.email);
     } catch (err) {
       setAuthError(err instanceof Error ? err.message : 'Authentication failed');
@@ -353,9 +348,7 @@ export function AdminConsole({
             <div className="text-xs font-mono text-[#39FF14]">
               {bootstrapMode === 'unclaimed'
                 ? 'First-Run Owner Setup'
-                : bootstrapMode === 'env'
-                  ? 'Environment Secret Authentication'
-                  : 'Owner Administrator Sign In'}
+                : 'Owner Administrator Sign In'}
             </div>
             <h1 className="mt-1.5 text-2xl font-semibold text-[#E6ECF2]">
               {bootstrapMode === 'unclaimed' ? t.adminClaimTitle : t.adminSignInTitle}
@@ -366,12 +359,6 @@ export function AdminConsole({
                 : 'Authenticate to review bKash Transaction IDs, issue single-device license keys, configure plan prices, and upload verified APK releases.'}
             </p>
           </div>
-
-          {emailHint && (
-            <div className="text-xs font-mono text-[#9BA6B4] border border-[#222A35] bg-[#12171E] px-3 py-2 rounded-md">
-              Configured owner account: {emailHint}
-            </div>
-          )}
 
           {authError && (
             <div className="border border-red-500/40 bg-red-950/30 px-3.5 py-2.5 rounded-lg text-sm text-red-300">

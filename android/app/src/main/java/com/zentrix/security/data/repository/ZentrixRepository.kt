@@ -56,6 +56,32 @@ class ZentrixRepository(
         prefs.edit().putBoolean("protection_enabled", enabled).apply()
     }
 
+    fun hasCachedActiveLicense(): Boolean = prefs.getBoolean("license_active_cached", false)
+
+    fun setCachedLicenseActive(active: Boolean) {
+        prefs.edit().putBoolean("license_active_cached", active).apply()
+    }
+
+    fun ensureTrialStarted(): Long {
+        val existing = prefs.getLong("trial_started_at_ms", 0L)
+        if (existing > 0L) return existing
+        val now = System.currentTimeMillis()
+        prefs.edit().putLong("trial_started_at_ms", now).apply()
+        return now
+    }
+
+    fun getTrialRemainingSeconds(): Long {
+        if (hasCachedActiveLicense()) return 300L
+        val started = ensureTrialStarted()
+        val elapsedSec = ((System.currentTimeMillis() - started) / 1000L).coerceAtLeast(0L)
+        return (300L - elapsedSec).coerceAtLeast(0L)
+    }
+
+    fun isTrialExpired(): Boolean {
+        if (hasCachedActiveLicense()) return false
+        return getTrialRemainingSeconds() <= 0L
+    }
+
     fun saveSession(token: String, user: AuthUser) {
         prefs.edit()
             .putString("auth_token", token)
@@ -114,7 +140,7 @@ class ZentrixRepository(
         val existing = getSavedToken()
         if (!existing.isNullOrBlank()) return existing
         val server = getServerBaseUrl()
-        if (server.contains("10.0.2.2")) return null
+        if (server.contains(".example")) return null
         return try {
             val resp = api.createDeviceSession(DeviceSessionRequest(getDeviceIdentifier(), getDeviceLabel()))
             val body = resp.body()
@@ -219,7 +245,11 @@ class ZentrixRepository(
         if (!resp.isSuccessful || resp.body() == null) {
             error("Activation failed (${resp.code()}): ${resp.errorBody()?.string().orEmpty()}")
         }
-        resp.body()!!
+        val body = resp.body()!!
+        if (body.status == "ACTIVE") {
+            setCachedLicenseActive(true)
+        }
+        body
     }
 
     suspend fun validateCurrentDeviceLicense(): Result<LicenseValidateResponse> = runCatching {
@@ -228,7 +258,9 @@ class ZentrixRepository(
             return@runCatching LicenseValidateResponse(valid = false, status = "LOCAL_MODE", license = null)
         }
         val resp = api.validateLicense("Bearer $token", LicenseValidateRequest(getDeviceIdentifier()))
-        resp.body() ?: error("License validation unavailable")
+        val body = resp.body() ?: error("License validation unavailable")
+        setCachedLicenseActive(body.valid)
+        body
     }
 
     suspend fun fetchLicenseStatus(): Result<List<LicenseDetail>> = runCatching {
@@ -239,7 +271,7 @@ class ZentrixRepository(
 
     suspend fun checkPhishingUrl(url: String): Result<UrlCheckResponse> = runCatching {
         val server = getServerBaseUrl()
-        val shouldTryRemote = !server.contains("10.0.2.2")
+        val shouldTryRemote = !server.contains(".example")
         if (shouldTryRemote) {
             try {
                 val resp = api.checkUrl(UrlCheckRequest(url))
@@ -251,6 +283,39 @@ class ZentrixRepository(
             }
         }
         SecurityAnalyzer(context).analyzeUrlLocally(url)
+    }
+
+    suspend fun testServerConnection(): Result<String> = runCatching {
+        val server = getServerBaseUrl()
+        val resp = api.healthCheck()
+        if (!resp.isSuccessful) {
+            error("Server responded with HTTP ${resp.code()}")
+        }
+        "Connected to $server"
+    }
+
+    suspend fun analyzeWithAi(mode: String, content: String, lang: String = "bn"): Result<AiAnalyzeResponse> = runCatching {
+        val server = getServerBaseUrl()
+        val resp = try {
+            api.analyzeWithAi(AiAnalyzeRequest(mode = mode, content = content, lang = lang))
+        } catch (ex: Exception) {
+            val hint = if (server.contains("10.0.2.2") || server.contains("example")) {
+                "ফোন থেকে AI চালাতে নিচে আপনার হোস্ট করা HTTPS বা Wi-Fi সার্ভার URL দিন (যেমন https://... বা http://192.168.x.x:3000)।"
+            } else {
+                "সার্ভার ($server) চালু আছে কি না বা ইন্টারনেট সংযোগ যাচাই করুন।"
+            }
+            error("AI সার্ভারের সাথে সংযোগ হয়নি: $hint (${ex.localizedMessage ?: "Connection failed"})")
+        }
+        if (!resp.isSuccessful || resp.body() == null) {
+            val rawErr = resp.errorBody()?.string().orEmpty()
+            val parsedMsg = try {
+                org.json.JSONObject(rawErr).optString("error").takeIf { it.isNotBlank() } ?: rawErr
+            } catch (_: Exception) {
+                rawErr
+            }
+            error("AI Threat Shield (${resp.code()}): ${parsedMsg.ifBlank { "Check server connection & GEMINI_API_KEY." }}")
+        }
+        resp.body()!!
     }
 
     suspend fun checkAppUpdate(): Result<LatestUpdateResponse> = runCatching {

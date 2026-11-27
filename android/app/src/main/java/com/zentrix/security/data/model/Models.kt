@@ -174,3 +174,20 @@ data class SupportInfoResponse(
     val helpTopics: List<SupportHelpTopic>,
     val faqs: List<SupportFaq>
 )
+
+data class AiAnalyzeRequest(
+    val mode: String,
+    val content: String,
+    val lang: String = "bn"
+)
+
+data class AiAnalyzeResponse(
+    val verdict: String,
+    val riskScore: Int,
+    val summary: String,
+    val banglaSummary: String,
+    val indicators: List<String>,
+    val recommendedActions: List<String>,
+    val model: String
+)
+

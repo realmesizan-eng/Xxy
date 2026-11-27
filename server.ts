@@ -20,19 +20,49 @@ import {
 } from './server/security.ts';
 import type { AuthPayload } from './server/security.ts';
 import { analyzeUrlSafely } from './server/urlChecker.ts';
+import { analyzeThreatWithGemini } from './server/aiAnalyzer.ts';
+import type { AiAnalyzeMode } from './server/aiAnalyzer.ts';
 
 dotenv.config();
 
 type AuthedRequest = Request & { auth?: AuthPayload };
 
 const app = express();
+app.disable('x-powered-by');
 app.set('trust proxy', 1);
 app.use(express.json({ limit: '1mb' }));
 
-// Security headers (iframe-compatible)
-app.use((_req, res, next) => {
+// Security headers (iframe-compatible) & sensitive path blocking
+app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('X-Permitted-Cross-Domain-Policies', 'none');
+  res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+
+  const normalizedPath = req.path.toLowerCase();
+  if (
+    normalizedPath.startsWith('/.env') ||
+    normalizedPath.startsWith('/.git') ||
+    normalizedPath.startsWith('/server') ||
+    normalizedPath.startsWith('/data/') ||
+    normalizedPath === '/data' ||
+    normalizedPath.startsWith('/uploads') ||
+    normalizedPath.startsWith('/backend-fastapi') ||
+    normalizedPath.startsWith('/android') ||
+    normalizedPath.startsWith('/docs') ||
+    normalizedPath === '/package.json' ||
+    normalizedPath === '/package-lock.json' ||
+    normalizedPath === '/bun.lock' ||
+    normalizedPath === '/tsconfig.json'
+  ) {
+    res.status(404).json({ error: 'Not found.' });
+    return;
+  }
+
+  if (normalizedPath.startsWith('/api/')) {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+    res.setHeader('Pragma', 'no-cache');
+  }
   next();
 });
 
@@ -178,7 +208,9 @@ app.get('/api/plans', (_req, res) => {
 
 app.get('/api/announcements', (_req, res) => {
   const rows = db
-    .prepare('SELECT id, title, body, severity, published_by, created_at FROM announcements ORDER BY id DESC LIMIT 20')
+    .prepare(
+      "SELECT id, title, body, severity, 'ZENTRIX Security Team' as published_by, created_at FROM announcements ORDER BY id DESC LIMIT 20"
+    )
     .all();
   res.json({ announcements: rows });
 });
@@ -604,7 +636,7 @@ app.post(
   }
 );
 
-app.post('/api/licenses/validate', requireAuth('user'), (req: AuthedRequest, res: Response) => {
+app.post('/api/licenses/validate', rateLimit('license_validate', 30, 60_000), requireAuth('user'), (req: AuthedRequest, res: Response) => {
   refreshExpiredLicenses();
   const userId = Number(req.auth!.sub);
   const { deviceId } = req.body ?? {};
@@ -682,6 +714,36 @@ app.post('/api/security/check-url', rateLimit('url_check', 30, 60_000), async (r
   }
 });
 
+app.post('/api/security/ai-analyze', rateLimit('ai_analyze', 20, 60_000), async (req: Request, res: Response) => {
+  const { mode, content, lang } = req.body ?? {};
+  if (typeof mode !== 'string' || typeof content !== 'string') {
+    res.status(400).json({ error: 'Analysis mode and content are required.' });
+    return;
+  }
+
+  const safeLang = lang === 'en' ? 'en' : 'bn';
+  try {
+    const result = await analyzeThreatWithGemini(mode as AiAnalyzeMode, content, safeLang);
+    res.json(result);
+  } catch (err) {
+    const rawMessage = err instanceof Error ? err.message : 'AI analysis failed.';
+    let cleanMessage = rawMessage;
+    try {
+      const parsedErr = JSON.parse(rawMessage) as { error?: { message?: string } };
+      if (parsedErr?.error?.message) {
+        cleanMessage = parsedErr.error.message;
+      }
+    } catch {
+      // Keep original message when not JSON
+    }
+    const isUnavailable =
+      rawMessage.includes('GEMINI_API_KEY') ||
+      rawMessage.includes('503') ||
+      rawMessage.includes('UNAVAILABLE');
+    res.status(isUnavailable ? 503 : 400).json({ error: cleanMessage });
+  }
+});
+
 app.get('/api/updates/latest', (req: Request, res: Response) => {
   const currentVersionCode = Number(req.query.currentVersionCode || 0);
   const latest = db
@@ -723,7 +785,7 @@ app.get('/api/updates/latest', (req: Request, res: Response) => {
   });
 });
 
-app.get('/api/updates/download/:id', (req: Request, res: Response) => {
+app.get('/api/updates/download/:id', rateLimit('apk_download', 20, 60_000), (req: Request, res: Response) => {
   const releaseId = Number(req.params.id);
   if (!Number.isInteger(releaseId) || releaseId <= 0) {
     res.status(400).json({ error: 'Invalid release ID.' });
@@ -754,12 +816,11 @@ app.get('/api/updates/download/:id', (req: Request, res: Response) => {
 // ADMIN AUTHENTICATION (ENV OVERRIDE OR FIRST-RUN CLAIM)
 // ============================================================================
 
-app.get('/api/admin/bootstrap-status', (_req, res) => {
+app.get('/api/admin/bootstrap-status', rateLimit('admin_status', 30, 60_000), (_req, res) => {
   const state = getAdminConfigState();
   res.json({
     configured: state.mode !== 'unclaimed',
-    mode: state.mode,
-    adminEmailHint: state.mode === 'env' ? state.adminEmail : undefined,
+    mode: state.mode === 'unclaimed' ? 'unclaimed' : 'configured',
   });
 });
 
@@ -915,6 +976,10 @@ app.get('/api/admin/payments', requireAuth('admin'), (req: AuthedRequest, res: R
 
 app.post('/api/admin/payments/:id/approve', requireAuth('admin'), (req: AuthedRequest, res: Response) => {
   const paymentId = Number(req.params.id);
+  if (!Number.isInteger(paymentId) || paymentId <= 0) {
+    res.status(400).json({ error: 'Invalid payment ID.' });
+    return;
+  }
   const adminNote = typeof req.body?.adminNote === 'string' ? req.body.adminNote.trim().slice(0, 240) : '';
   const adminEmail = req.auth!.email;
 
@@ -987,6 +1052,10 @@ app.post('/api/admin/payments/:id/approve', requireAuth('admin'), (req: AuthedRe
 
 app.post('/api/admin/payments/:id/reject', requireAuth('admin'), (req: AuthedRequest, res: Response) => {
   const paymentId = Number(req.params.id);
+  if (!Number.isInteger(paymentId) || paymentId <= 0) {
+    res.status(400).json({ error: 'Invalid payment ID.' });
+    return;
+  }
   const adminNote = typeof req.body?.adminNote === 'string' ? req.body.adminNote.trim().slice(0, 240) : '';
   const adminEmail = req.auth!.email;
 
@@ -1111,6 +1180,10 @@ app.post('/api/admin/licenses/generate', requireAuth('admin'), (req: AuthedReque
 
 app.post('/api/admin/licenses/:id/revoke', requireAuth('admin'), (req: AuthedRequest, res: Response) => {
   const licenseId = Number(req.params.id);
+  if (!Number.isInteger(licenseId) || licenseId <= 0) {
+    res.status(400).json({ error: 'Invalid license ID.' });
+    return;
+  }
   const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim().slice(0, 200) : 'Revoked by admin';
   const adminEmail = req.auth!.email;
 
@@ -1129,6 +1202,10 @@ app.post('/api/admin/licenses/:id/revoke', requireAuth('admin'), (req: AuthedReq
 
 app.post('/api/admin/licenses/:id/renew', requireAuth('admin'), (req: AuthedRequest, res: Response) => {
   const licenseId = Number(req.params.id);
+  if (!Number.isInteger(licenseId) || licenseId <= 0) {
+    res.status(400).json({ error: 'Invalid license ID.' });
+    return;
+  }
   const days = Number(req.body?.days || 30);
   const adminEmail = req.auth!.email;
 
@@ -1168,6 +1245,10 @@ app.post('/api/admin/licenses/:id/renew', requireAuth('admin'), (req: AuthedRequ
 
 app.post('/api/admin/licenses/:id/unbind-device', requireAuth('admin'), (req: AuthedRequest, res: Response) => {
   const licenseId = Number(req.params.id);
+  if (!Number.isInteger(licenseId) || licenseId <= 0) {
+    res.status(400).json({ error: 'Invalid license ID.' });
+    return;
+  }
   const adminEmail = req.auth!.email;
 
   const lic = db.prepare('SELECT id, status FROM licenses WHERE id = ?').get(licenseId) as
@@ -1199,6 +1280,10 @@ app.get('/api/admin/plans', requireAuth('admin'), (_req: AuthedRequest, res: Res
 
 app.put('/api/admin/plans/:id', requireAuth('admin'), (req: AuthedRequest, res: Response) => {
   const planId = Number(req.params.id);
+  if (!Number.isInteger(planId) || planId <= 0) {
+    res.status(400).json({ error: 'Invalid plan ID.' });
+    return;
+  }
   const { name, priceBdt, durationDays, description, isActive } = req.body ?? {};
   const adminEmail = req.auth!.email;
 
@@ -1421,7 +1506,7 @@ function collectSourceFiles(baseDir: string, relativePrefix: string): Array<{ pa
   return results;
 }
 
-app.get('/api/project/files', (_req, res) => {
+app.get('/api/project/files', requireAuth('admin'), (_req: AuthedRequest, res: Response) => {
   const files: Array<{ path: string; size: number; group: string }> = [];
   for (const root of ALLOWED_SOURCE_ROOTS) {
     const fullRoot = path.resolve(process.cwd(), root);
@@ -1431,7 +1516,7 @@ app.get('/api/project/files', (_req, res) => {
   res.json({ files });
 });
 
-app.get('/api/project/file', (req: Request, res: Response) => {
+app.get('/api/project/file', requireAuth('admin'), (req: AuthedRequest, res: Response) => {
   const relPath = typeof req.query.path === 'string' ? req.query.path : '';
   if (!relPath || relPath.includes('..') || path.isAbsolute(relPath)) {
     res.status(400).json({ error: 'Invalid source file path.' });
@@ -1453,6 +1538,20 @@ app.get('/api/project/file', (req: Request, res: Response) => {
 
   const content = fs.readFileSync(resolved, 'utf8');
   res.json({ path: relPath, content });
+});
+
+// Block unknown /api routes cleanly & mask internal stack traces
+app.use('/api', (_req, res) => {
+  res.status(404).json({ error: 'API endpoint not found.' });
+});
+
+app.use('/api', (err: unknown, _req: Request, res: Response, _next: express.NextFunction) => {
+  if (err instanceof SyntaxError) {
+    res.status(400).json({ error: 'Malformed JSON request payload.' });
+    return;
+  }
+  console.error('Unhandled API error:', err);
+  res.status(500).json({ error: 'Internal server error.' });
 });
 
 // ============================================================================

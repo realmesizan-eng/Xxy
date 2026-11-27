@@ -48,12 +48,16 @@ export default function App() {
       detail: t.navAdminDetail,
       icon: Shield,
     },
-    {
-      id: 'source-explorer',
-      label: t.navSource,
-      detail: t.navSourceDetail,
-      icon: Code2,
-    },
+    ...(adminToken
+      ? [
+          {
+            id: 'source-explorer' as const,
+            label: t.navSource,
+            detail: t.navSourceDetail,
+            icon: Code2,
+          },
+        ]
+      : []),
   ];
 
   const currentBreadcrumb =
@@ -264,6 +268,7 @@ export default function App() {
               onAdminLogout={() => {
                 setAdminToken(null);
                 setAdminEmail(null);
+                setSection('android-client');
               }}
               onHandoffLicenseKey={(key) => {
                 setHandedOffKey(key);
@@ -272,7 +277,7 @@ export default function App() {
             />
           )}
 
-          {section === 'source-explorer' && <SourceExplorer />}
+          {section === 'source-explorer' && adminToken && <SourceExplorer adminToken={adminToken} />}
         </main>
       </div>
     </div>

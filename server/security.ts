@@ -116,14 +116,10 @@ export function verifyToken(token: string): AuthPayload | null {
 }
 
 export function getClientIp(req: Request): string {
-  const forwarded = req.headers['x-forwarded-for'];
-  if (typeof forwarded === 'string' && forwarded.length > 0) {
-    return forwarded.split(',')[0].trim();
-  }
-  return req.socket.remoteAddress || 'unknown';
+  return req.ip || req.socket.remoteAddress || 'unknown';
 }
 
-// Simple in-memory sliding-window rate limiter
+// Memory-bounded sliding-window rate limiter
 const rateBuckets = new Map<string, number[]>();
 
 export function rateLimit(bucketName: string, maxRequests: number, windowMs: number) {
@@ -132,6 +128,17 @@ export function rateLimit(bucketName: string, maxRequests: number, windowMs: num
     const key = `${bucketName}:${ip}`;
     const now = Date.now();
     const cutoff = now - windowMs;
+
+    if (rateBuckets.size > 10_000) {
+      for (const [bucketKey, times] of rateBuckets.entries()) {
+        if (times.length === 0 || times[times.length - 1] <= cutoff) {
+          rateBuckets.delete(bucketKey);
+        }
+      }
+      if (rateBuckets.size > 12_000) {
+        rateBuckets.clear();
+      }
+    }
 
     const timestamps = (rateBuckets.get(key) || []).filter((t) => t > cutoff);
     if (timestamps.length >= maxRequests) {

@@ -12,6 +12,9 @@ import java.util.concurrent.TimeUnit
 
 interface ZentrixApiService {
 
+    @GET("api/health")
+    suspend fun healthCheck(): Response<ResponseBody>
+
     @POST("api/auth/register")
     suspend fun register(@Body request: RegisterRequest): Response<AuthResponse>
 
@@ -54,6 +57,9 @@ interface ZentrixApiService {
 
     @POST("api/security/check-url")
     suspend fun checkUrl(@Body request: UrlCheckRequest): Response<UrlCheckResponse>
+
+    @POST("api/security/ai-analyze")
+    suspend fun analyzeWithAi(@Body request: AiAnalyzeRequest): Response<AiAnalyzeResponse>
 
     @GET("api/updates/latest")
     suspend fun checkUpdates(

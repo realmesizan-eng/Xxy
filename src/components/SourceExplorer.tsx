@@ -3,7 +3,7 @@ import { Check, Copy, FileCode2, FolderTree, Search } from 'lucide-react';
 import { apiRequest, formatBytes } from '../api';
 import type { ProjectSourceFile } from '../types';
 
-export function SourceExplorer() {
+export function SourceExplorer({ adminToken }: { adminToken: string }) {
   const [files, setFiles] = useState<ProjectSourceFile[]>([]);
   const [groupFilter, setGroupFilter] = useState<'all' | 'android' | 'backend-fastapi' | 'docs'>('all');
   const [search, setSearch] = useState('');
@@ -16,7 +16,7 @@ export function SourceExplorer() {
 
   useEffect(() => {
     let active = true;
-    apiRequest<{ files: ProjectSourceFile[] }>('/api/project/files')
+    apiRequest<{ files: ProjectSourceFile[] }>('/api/project/files', { token: adminToken })
       .then((res) => {
         if (!active) return;
         setFiles(res.files);
@@ -36,7 +36,7 @@ export function SourceExplorer() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [adminToken]);
 
   useEffect(() => {
     if (!selectedPath) return;
@@ -44,7 +44,8 @@ export function SourceExplorer() {
     setLoadingFile(true);
     setError(null);
     apiRequest<{ path: string; content: string }>(
-      `/api/project/file?path=${encodeURIComponent(selectedPath)}`
+      `/api/project/file?path=${encodeURIComponent(selectedPath)}`,
+      { token: adminToken }
     )
       .then((res) => {
         if (active) setFileContent(res.content);
@@ -58,7 +59,7 @@ export function SourceExplorer() {
     return () => {
       active = false;
     };
-  }, [selectedPath]);
+  }, [selectedPath, adminToken]);
 
   const filteredFiles = useMemo(() => {
     return files.filter((f) => {
