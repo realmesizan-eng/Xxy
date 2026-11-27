@@ -100,7 +100,7 @@ fun SpeedBoosterScreen(
                                 style = MaterialTheme.typography.bodyMedium
                             )
                             Text(
-                                text = "স্টোরেজ ফ্রি: ${"%.1f".format(st.freeStorageGb)} GB / ${"%.1f".format(st.totalStorageGb)} GB",
+                                text = "স্টোরেজ ফ্রি: ${java.lang.String.format(java.util.Locale.US, "%.1f", st.freeStorageGb)} GB / ${java.lang.String.format(java.util.Locale.US, "%.1f", st.totalStorageGb)} GB",
                                 color = ZentrixSilverMuted,
                                 style = MaterialTheme.typography.bodyMedium
                             )

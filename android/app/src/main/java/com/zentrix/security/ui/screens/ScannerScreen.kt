@@ -148,7 +148,10 @@ fun ScannerScreen(
         }
 
         audit?.let { res ->
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            LazyColumn(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 item {
                     Card(
                         colors = CardDefaults.cardColors(containerColor = ZentrixCardGlass),

@@ -487,7 +487,7 @@ fun HomeScreen(
             ZentrixFeatureGridCard(
                 title = "License Key",
                 subtitle = "ZTX লাইসেন্স কী অ্যাক্টিভ করুন",
-                icon = Icons.Rounded.Key,
+                icon = Icons.Rounded.VpnKey,
                 accent = ZentrixSilver,
                 modifier = Modifier.weight(1f),
                 onClick = { onNavigate(ZentrixRoutes.LICENSE) }
@@ -505,7 +505,7 @@ fun HomeScreen(
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             ZentrixGlassButton(
                 text = "Help & FAQ",
-                icon = Icons.Rounded.HelpOutline,
+                icon = Icons.Rounded.Help,
                 modifier = Modifier.weight(1f),
                 onClick = { onNavigate(ZentrixRoutes.SUPPORT) }
             )
