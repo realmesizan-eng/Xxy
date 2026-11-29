@@ -3,11 +3,6 @@ name: Build ZENTRIX Signed Release & Debug APKs
 on:
   workflow_dispatch:
   push:
-    branches:
-      - main
-      - master
-    tags:
-      - 'v*'
 
 permissions:
   contents: write
@@ -24,6 +19,12 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+
+      - name: Accept Android SDK Licenses
+        run: |
+          if [ -n "$ANDROID_HOME" ] && [ -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" ]; then
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
+          fi
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -66,7 +67,7 @@ jobs:
 
       - name: Build Signed Release & Debug APKs
         working-directory: android
-        run: gradle assembleRelease assembleDebug --stacktrace
+        run: gradle assembleRelease assembleDebug --no-daemon --stacktrace
 
       - name: Verify Non-Empty APKs & Compute SHA-256
         run: |
