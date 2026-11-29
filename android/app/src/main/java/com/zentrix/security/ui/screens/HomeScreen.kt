@@ -505,7 +505,7 @@ fun HomeScreen(
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             ZentrixGlassButton(
                 text = "Help & FAQ",
-                icon = Icons.Rounded.Help,
+                icon = Icons.Rounded.Info,
                 modifier = Modifier.weight(1f),
                 onClick = { onNavigate(ZentrixRoutes.SUPPORT) }
             )

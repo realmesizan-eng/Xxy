@@ -1,6 +1,7 @@
 package com.zentrix.security.service
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -169,6 +170,7 @@ class ZentrixProtectionService : Service() {
             manager.createNotificationChannel(alertChannel)
         }
 
+        @SuppressLint("MissingPermission")
         fun postThreatAlertNotification(
             context: Context,
             notificationId: Int,

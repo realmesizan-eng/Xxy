@@ -48,7 +48,6 @@ jobs:
             echo "ZENTRIX_KEY_ALIAS=${KEY_ALIAS_SECRET:-zentrix}" >> "$GITHUB_ENV"
             echo "ZENTRIX_KEY_PASSWORD=${KEY_PASS_SECRET:-$KS_PASS}" >> "$GITHUB_ENV"
           else
-            # Generate a proper v2/v3 release signing keystore for CI release builds (debuggable=false)
             RAND_PASS="$(openssl rand -hex 16)"
             keytool -genkeypair -v \
               -keystore "$KS_PATH" \
@@ -67,7 +66,20 @@ jobs:
 
       - name: Build Signed Release & Debug APKs
         working-directory: android
-        run: gradle assembleRelease assembleDebug --no-daemon --stacktrace
+        run: |
+          set -o pipefail
+          gradle assembleRelease assembleDebug --no-daemon --console=plain --stacktrace 2>&1 | tee "$RUNNER_TEMP/gradle-build.log"
+
+      - name: Report Gradle Failure Details
+        if: failure()
+        run: |
+          if [ -f "$RUNNER_TEMP/gradle-build.log" ]; then
+            echo "### Gradle Build Error Log (Tail)" >> "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+            grep -nE "^e:|FAILURE:|Execution failed|What went wrong|Manifest merger|Error:|Exception" "$RUNNER_TEMP/gradle-build.log" | tail -n 60 >> "$GITHUB_STEP_SUMMARY" || tail -n 60 "$RUNNER_TEMP/gradle-build.log" >> "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+            tail -n 40 "$RUNNER_TEMP/gradle-build.log"
+          fi
 
       - name: Verify Non-Empty APKs & Compute SHA-256
         run: |
